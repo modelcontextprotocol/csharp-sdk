@@ -406,8 +406,9 @@ public class McpServerPromptTests
     {
         McpServerPrompt prompt = McpServerPrompt.Create((bool formal) => $"formal={formal}");
 
-        var exception = await Assert.ThrowsAsync<ArgumentException>(
+        var exception = await Assert.ThrowsAsync<McpProtocolException>(
             () => GetPromptAsync(prompt, new() { ["formal"] = JsonDocument.Parse(argumentJson).RootElement }));
+        Assert.Equal(McpErrorCode.InvalidParams, exception.ErrorCode);
         Assert.Contains("formal", exception.Message);
     }
 
@@ -416,7 +417,8 @@ public class McpServerPromptTests
     {
         McpServerPrompt prompt = McpServerPrompt.Create((bool formal) => $"formal={formal}");
 
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() => GetPromptAsync(prompt, []));
+        var exception = await Assert.ThrowsAsync<McpProtocolException>(() => GetPromptAsync(prompt, []));
+        Assert.Equal(McpErrorCode.InvalidParams, exception.ErrorCode);
         Assert.Contains("formal", exception.Message);
     }
 

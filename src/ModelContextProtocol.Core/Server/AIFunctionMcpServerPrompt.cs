@@ -123,7 +123,7 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
         if (!args.TryGetValue(pi.Name!, out object? value))
         {
             return pi.HasDefaultValue ? pi.DefaultValue :
-                throw new ArgumentException($"Missing a value for the required parameter '{pi.Name}'.", pi.Name);
+                throw new McpProtocolException($"Missing a value for the required parameter '{pi.Name}'.", McpErrorCode.InvalidParams);
         }
 
         bool isNullable = pi.ParameterType == typeof(bool?);
@@ -136,7 +136,7 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
             JsonElement { ValueKind: JsonValueKind.String } element when bool.TryParse(element.GetString(), out bool parsed) => parsed,
             null when isNullable => null,
             JsonElement { ValueKind: JsonValueKind.Null } when isNullable => null,
-            _ => throw new ArgumentException($"The value for the parameter '{pi.Name}' must be true or false.", pi.Name),
+            _ => throw new McpProtocolException($"The value for the parameter '{pi.Name}' must be true or false.", McpErrorCode.InvalidParams),
         };
     }
 
