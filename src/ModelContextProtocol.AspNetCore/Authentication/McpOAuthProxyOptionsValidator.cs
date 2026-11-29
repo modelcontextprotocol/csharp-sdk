@@ -85,6 +85,17 @@ internal sealed class McpOAuthProxyOptionsValidator : IValidateOptions<McpOAuthP
             }
         }
 
+        if (options.DefaultRegistrationScopes.Count > 32 ||
+            !options.DefaultRegistrationScopes.IsSubsetOf(options.AllowedScopes))
+        {
+            failures.Add($"{nameof(options.DefaultRegistrationScopes)} must contain no more than 32 allowed scopes.");
+        }
+
+        if (options.AllowedResources.Count == 0)
+        {
+            failures.Add($"{nameof(options.AllowedResources)} must contain at least one resource URI.");
+        }
+
         foreach (var resource in options.AllowedResources)
         {
             if (!Uri.TryCreate(resource, UriKind.Absolute, out var resourceUri) ||

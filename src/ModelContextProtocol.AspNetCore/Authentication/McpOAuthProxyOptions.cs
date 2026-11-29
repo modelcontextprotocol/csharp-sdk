@@ -59,11 +59,21 @@ public sealed class McpOAuthProxyOptions
     public ISet<string> AllowedScopes { get; } = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
+    /// Gets the scopes assigned to a client that omits scope at registration. Empty by default.
+    /// </summary>
+    /// <remarks>
+    /// Every default must also be allowed by <see cref="AllowedScopes"/>. The registration
+    /// policy receives the effective scopes and must approve them.
+    /// </remarks>
+    public ISet<string> DefaultRegistrationScopes { get; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
     /// Gets the exact resource indicator URIs that dynamic clients may request.
     /// </summary>
     /// <remarks>
-    /// A requested resource is rejected unless it appears in this set. This prevents an untrusted
-    /// dynamic client from choosing the audience of a proxy-issued token.
+    /// At least one resource is required. The sole resource is the default when authorization
+    /// omits it; with multiple resources, the request must select one. The proxy-issued token's
+    /// audience must equal the resolved resource.
     /// </remarks>
     public ISet<string> AllowedResources { get; } = new HashSet<string>(StringComparer.Ordinal);
 

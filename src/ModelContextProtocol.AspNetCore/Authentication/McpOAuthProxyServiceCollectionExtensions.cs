@@ -10,6 +10,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class McpOAuthProxyServiceCollectionExtensions
 {
     internal const string HttpClientName = "ModelContextProtocol.AspNetCore.Authentication.McpOAuthProxy";
+    private const int MaxUpstreamResponseContentSize = 1024 * 1024;
 
     /// <summary>
     /// Adds an OAuth authorization-server facade for an upstream provider that does not support
@@ -28,7 +29,9 @@ public static class McpOAuthProxyServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configureOptions);
 
         services.AddDataProtection();
-        services.AddHttpClient(HttpClientName);
+        services.AddHttpClient(HttpClientName, static client =>
+            client.MaxResponseContentBufferSize = MaxUpstreamResponseContentSize)
+            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler { AllowAutoRedirect = false });
         services.AddOptions<McpOAuthProxyOptions>()
             .Configure(configureOptions)
             .ValidateOnStart();

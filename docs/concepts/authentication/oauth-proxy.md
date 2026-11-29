@@ -28,6 +28,7 @@ match the path passed to `MapMcpOAuthProxy`.
 ```csharp
 var proxyIssuer = new Uri("https://mcp.example.com/oauth");
 var tokenIssuer = new ProxyTokenIssuer(/* signing credentials */);
+var tenantId = Guid.Parse(builder.Configuration["OAuth:TenantId"]!);
 
 // The application store must atomically consume one-time records. For example, a Redis-backed
 // implementation can use GETDEL. See Storage requirements below.
@@ -46,9 +47,12 @@ builder.Services.AddMcpOAuthProxy(options =>
 {
     options.Issuer = proxyIssuer;
 
-    // The proxy discovers authorization and token endpoints from this issuer.
-    options.UpstreamIssuer = new Uri(
-        "https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0");
+    // Use the trusted tenant's v2.0 endpoints. Entra supports S256 but its discovery
+    // metadata does not advertise the PKCE methods that this proxy requires.
+    options.UpstreamAuthorizationEndpoint = new Uri(
+        $"https://login.microsoftonline.com/{tenantId:D}/oauth2/v2.0/authorize");
+    options.UpstreamTokenEndpoint = new Uri(
+        $"https://login.microsoftonline.com/{tenantId:D}/oauth2/v2.0/token");
     options.UpstreamClientId = builder.Configuration["OAuth:ClientId"]!;
     options.UpstreamClientSecret = builder.Configuration["OAuth:ClientSecret"]!;
     options.UpstreamRedirectUri = new Uri("https://mcp.example.com/oauth/callback");
@@ -57,6 +61,8 @@ builder.Services.AddMcpOAuthProxy(options =>
     options.AllowedScopes.Add("profile");
     options.AllowedScopes.Add("offline_access");
     options.AllowedScopes.Add("api://mcp-server/mcp:tools");
+    options.DefaultRegistrationScopes.Add("openid");
+    options.DefaultRegistrationScopes.Add("api://mcp-server/mcp:tools");
     options.AllowedResources.Add("https://mcp.example.com");
 
     options.ClientRegistrationValidator = (context, cancellationToken) =>
@@ -73,13 +79,15 @@ builder.Services.AddMcpOAuthProxy(options =>
 });
 
 var app = builder.Build();
+app.UseRateLimiter();
 app.MapMcpOAuthProxy("/oauth").RequireRateLimiting("oauth-proxy");
 ```
 
 `ProxyTokenIssuer` is application code. Its `IssueAsync` method receives an
 <xref:ModelContextProtocol.AspNetCore.Authentication.McpOAuthProxyTokenContext> and returns an
 <xref:ModelContextProtocol.AspNetCore.Authentication.McpOAuthProxyTokenResult>. It should validate
-the upstream identity, mint a new JWT for the proxy issuer and MCP resource, and return the JWT's
+the upstream identity against the configured tenant and application. Mint a new JWT for the
+proxy issuer and MCP resource with no privileges beyond the supplied scopes. Return the JWT's
 subject, audience, and unique token identifier for the structured audit event.
 
 The proxy rejects token-factory results that:
@@ -99,9 +107,24 @@ enforce user and client approval before the proxy uses its upstream application 
 OAuth endpoints allow anonymous HTTP access so they continue to work with ASP.NET Core fallback
 authorization policies; the callbacks are therefore the application security boundary.
 
-Every accepted `resource` value must appear exactly in `AllowedResources`. This prevents a dynamic
-client from choosing an arbitrary audience for the proxy-issued token. The proxy also constrains
-minted scopes to the set returned by the upstream authorization server.
+Upstream consent applies to the shared application registration, not to an individual MCP
+client. The application must establish per-client consent itself. If a user needs an interactive
+consent page, gate the browser request in application middleware before the proxy's authorization
+endpoint. Bind a short-lived, single-use server-side request reference to the signed-in user and
+retain the validated client ID, registered redirect URI, scopes, and resource with that reference.
+After the user approves, resume the same request and have `AuthorizationValidator` verify the
+stored grant for that exact user and request. Reject missing or mismatched grants. Returning
+`false` from the validator denies the request; it does not start or resume an application UI.
+
+Configure at least one URI in `AllowedResources`. If there is only one, it is the default when the
+authorization request omits `resource`. Otherwise the client must select exactly one allowed URI.
+The token factory's audience must always match the resolved resource, and a resource sent to the
+token endpoint must match the one already bound to the grant.
+
+For clients that omit registration scope, set `DefaultRegistrationScopes` to the subset of
+`AllowedScopes` the registration policy should consider. The default is empty. Tokens receive
+only scopes that were requested and granted upstream. Configure concrete scopes for this
+comparison rather than aliases such as Entra's `.default`.
 
 ## Explicit upstream endpoints
 
@@ -135,9 +158,11 @@ operation is atomic in the backing store.
 Do not use an in-memory distributed cache in production. Registrations and refresh mappings must
 survive application restarts, and every instance must share the same protected records.
 
-Opaque refresh handles rotate after every successful use. Reuse of a consumed handle revokes the
-current descendant handle for that token family. Retryable upstream failures restore the handle for
-only the remainder of its original absolute lifetime.
+Opaque refresh handles rotate after every successful use, but their original scope grant doesn't
+shrink when a request narrows the access-token scope. Refresh requires an active client
+registration. Reuse of a consumed handle revokes the current descendant handle for that token
+family. Retryable upstream failures restore the handle for only the remainder of its original
+absolute lifetime.
 
 ## Security requirements
 
@@ -147,6 +172,8 @@ only the remainder of its original absolute lifetime.
 - Keep upstream client credentials and Data Protection keys outside source control.
 - Keep `CookieSecurePolicy.Always`, the default, outside loopback development.
 - Apply request-rate limits to the public registration, authorization, and token endpoints.
+- Keep automatic redirects disabled on the upstream client. Its response buffer is capped at
+  1 MiB and the HTTP client timeout covers reading the response body.
 - Keep both proxy policy callbacks default-deny and audit their approval decisions.
 - Treat token-mint audit records as security data. They contain subject, audience, scopes, client
   ID, token ID, and mint time, but never token values.

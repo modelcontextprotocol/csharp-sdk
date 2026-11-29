@@ -100,7 +100,9 @@ internal sealed partial class McpOAuthProxyService
             return Error(StatusCodes.Status400BadRequest, "invalid_client_metadata", "application_type must be 'native' or 'web'.");
         }
 
-        var scopes = McpOAuthProxyUtilities.ParseScopes(request.Scope);
+        var scopes = request.Scope is null
+            ? _options.DefaultRegistrationScopes.Order(StringComparer.Ordinal).ToArray()
+            : McpOAuthProxyUtilities.ParseScopes(request.Scope);
         if (scopes.Length > 32 || !AreScopesAllowed(scopes))
         {
             return Error(StatusCodes.Status400BadRequest, "invalid_client_metadata", "The registration requests an unsupported scope.");
@@ -226,10 +228,19 @@ internal sealed partial class McpOAuthProxyService
             return RedirectError(redirectUri, query["state"], "invalid_scope", "The request includes a scope that was not registered.");
         }
 
-        var resource = query["resource"].ToString();
-        if (!string.IsNullOrEmpty(resource) && !_options.AllowedResources.Contains(resource))
+        string resource;
+        if (!query.TryGetValue("resource", out var resources) && _options.AllowedResources.Count == 1)
         {
-            return RedirectError(redirectUri, query["state"], "invalid_target", "The requested resource is not allowed by the proxy.");
+            resource = _options.AllowedResources.Single();
+        }
+        else if (resources.Count == 1 && resources[0] is { Length: > 0 } requestedResource &&
+            _options.AllowedResources.Contains(requestedResource))
+        {
+            resource = requestedResource;
+        }
+        else
+        {
+            return RedirectError(redirectUri, query["state"], "invalid_target", "Select one allowed resource.");
         }
 
         bool authorizationAllowed;
@@ -243,7 +254,7 @@ internal sealed partial class McpOAuthProxyService
                     ClientName = client.ClientName,
                     RedirectUri = redirectUri,
                     Scopes = scopes,
-                    Resource = string.IsNullOrEmpty(resource) ? null : resource,
+                    Resource = resource,
                 },
                 context.RequestAborted).ConfigureAwait(false);
         }
@@ -289,7 +300,7 @@ internal sealed partial class McpOAuthProxyService
                 BrowserBinding = browserBinding,
                 Scopes = scopes,
                 ClientState = query["state"],
-                Resource = string.IsNullOrEmpty(resource) ? null : resource,
+                Resource = resource,
                 SupportsRefreshTokens = client.SupportsRefreshTokens,
             },
             McpOAuthProxyJsonContext.Default.OAuthProxyAuthorizationTransaction,
@@ -321,7 +332,7 @@ internal sealed partial class McpOAuthProxyService
             ["state"] = transactionId,
         };
 
-        if (_options.ForwardResourceIndicator && !string.IsNullOrEmpty(resource))
+        if (_options.ForwardResourceIndicator)
         {
             parameters["resource"] = resource;
         }
@@ -492,6 +503,11 @@ internal sealed partial class McpOAuthProxyService
             return Error(StatusCodes.Status400BadRequest, "invalid_grant", "The authorization code is invalid, expired, or does not match the request.");
         }
 
+        if (form.TryGetValue("resource", out var codeResource) &&
+            !string.Equals(codeResource, authorizationCode.Resource, StringComparison.Ordinal))
+        {
+            return Error(StatusCodes.Status400BadRequest, "invalid_target", "The requested resource does not match the authorization code.");
+        }
 
         authorizationCode = await _store.TakeAsync(
             "code",
@@ -569,6 +585,22 @@ internal sealed partial class McpOAuthProxyService
             return Error(StatusCodes.Status400BadRequest, "invalid_grant", "The refresh token is expired.");
         }
 
+        var client = await _store.GetAsync(
+            "client",
+            clientId,
+            McpOAuthProxyJsonContext.Default.OAuthProxyClientRecord,
+            context.RequestAborted).ConfigureAwait(false);
+        if (client is null || !client.SupportsRefreshTokens)
+        {
+            return Error(StatusCodes.Status400BadRequest, "invalid_grant", "The client registration is no longer active for refresh.");
+        }
+
+        if (form.TryGetValue("resource", out var refreshResource) &&
+            !string.Equals(refreshResource, refreshRecord.Resource, StringComparison.Ordinal))
+        {
+            return Error(StatusCodes.Status400BadRequest, "invalid_target", "The requested resource does not match the refresh token.");
+        }
+
         await _store.SetAsync(
             "consumed-refresh",
             refreshToken,
@@ -637,9 +669,11 @@ internal sealed partial class McpOAuthProxyService
         }
 
         exchange.Token.RefreshToken ??= refreshRecord.UpstreamToken.RefreshToken;
+        refreshRecord.UpstreamToken = exchange.Token;
         var grantedScopes = ResolveGrantedScopes(requestedScopes, exchange.Token.Scope);
         if (grantedScopes is null)
         {
+            await RestoreRefreshFamilyAsync(refreshToken, refreshRecord, context.RequestAborted).ConfigureAwait(false);
             return Error(StatusCodes.Status400BadRequest, "invalid_grant", "The upstream authorization server returned an invalid scope grant.");
         }
 
@@ -652,8 +686,6 @@ internal sealed partial class McpOAuthProxyService
             context.RequestAborted).ConfigureAwait(false);
         if (token is null)
         {
-            refreshRecord.Scopes = grantedScopes;
-            refreshRecord.UpstreamToken = exchange.Token;
             await RestoreRefreshFamilyAsync(refreshToken, refreshRecord, context.RequestAborted).ConfigureAwait(false);
             return Error(StatusCodes.Status500InternalServerError, "server_error", "The proxy could not issue an access token.");
         }
@@ -663,7 +695,7 @@ internal sealed partial class McpOAuthProxyService
             rotatedRefreshToken,
             refreshRecord.ClientId,
             refreshRecord.Resource,
-            grantedScopes,
+            refreshRecord.Scopes,
             exchange.Token,
             refreshRecord.FamilyId,
             refreshRecord.ExpiresAt,
@@ -827,6 +859,12 @@ internal sealed partial class McpOAuthProxyService
         bool isRefresh,
         CancellationToken cancellationToken)
     {
+        if (resource is null || !_options.AllowedResources.Contains(resource))
+        {
+            LogInvalidTokenFactoryResult(_logger);
+            return null;
+        }
+
         McpOAuthProxyTokenResult token;
         try
         {
@@ -857,7 +895,7 @@ internal sealed partial class McpOAuthProxyService
             !string.Equals(token.TokenType, "Bearer", StringComparison.OrdinalIgnoreCase) ||
             token.ExpiresIn < TimeSpan.FromSeconds(1) ||
             token.ExpiresIn > _options.MaximumAccessTokenLifetime ||
-            (!string.IsNullOrEmpty(resource) && !string.Equals(token.Audience, resource, StringComparison.Ordinal)) ||
+            !string.Equals(token.Audience, resource, StringComparison.Ordinal) ||
             IsUpstreamToken(token.AccessToken, upstreamToken))
         {
             LogInvalidTokenFactoryResult(_logger);
@@ -983,7 +1021,7 @@ internal sealed partial class McpOAuthProxyService
         try
         {
             response = await _httpClientFactory.CreateClient(McpOAuthProxyServiceCollectionExtensions.HttpClientName)
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
@@ -994,7 +1032,7 @@ internal sealed partial class McpOAuthProxyService
         catch (HttpRequestException exception)
         {
             LogUpstreamTokenRequestException(_logger, exception);
-            return new(null, IsTransient: true);
+            return new(null, IsTransient: exception.HttpRequestError is not HttpRequestError.ConfigurationLimitExceeded);
         }
 
         using (response)
@@ -1092,15 +1130,15 @@ internal sealed partial class McpOAuthProxyService
 
     private static string[]? ResolveGrantedScopes(string[] requestedScopes, string? upstreamScope)
     {
-        if (string.IsNullOrWhiteSpace(upstreamScope))
+        if (upstreamScope is null)
         {
             return requestedScopes;
         }
 
-        var grantedScopes = McpOAuthProxyUtilities.ParseScopes(upstreamScope);
-        return grantedScopes.All(scope => requestedScopes.Contains(scope, StringComparer.Ordinal))
-            ? grantedScopes
-            : null;
+        var grantedScopes = McpOAuthProxyUtilities.ParseScopes(upstreamScope)
+            .Where(scope => requestedScopes.Contains(scope, StringComparer.Ordinal))
+            .ToArray();
+        return grantedScopes.Length == 0 && requestedScopes.Length != 0 ? null : grantedScopes;
     }
 
     private static bool IsTransientUpstreamStatus(HttpStatusCode statusCode) =>

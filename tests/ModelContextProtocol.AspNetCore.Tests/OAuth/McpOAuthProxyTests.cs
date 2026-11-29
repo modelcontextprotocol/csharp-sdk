@@ -2,9 +2,11 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.AspNetCore.Authentication;
 using ModelContextProtocol.AspNetCore.Tests.Utils;
+using ModelContextProtocol.Tests.Utils;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
@@ -23,8 +25,12 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
     private readonly StubHttpClientFactory _upstream = new();
     private bool _allowRegistration = true;
     private bool _returnUpstreamAccessToken;
+    private bool _returnWrongAudience;
+    private bool _allowMultipleResources;
+    private bool _useDefaultRegistrationScope;
     private bool _useDiscovery;
     private string[] _lastRegistrationGrantTypes = [];
+    private string[] _lastRegistrationScopes = [];
     private string[] _lastMintedScopes = [];
     private int _tokenNumber;
 
@@ -50,11 +56,20 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
             options.AllowedScopes.Add("mcp:tools");
             options.AllowedScopes.Add("mcp:read");
             options.AllowedResources.Add(Resource);
+            if (_allowMultipleResources)
+            {
+                options.AllowedResources.Add("https://mcp.example.com/other-server");
+            }
+            if (_useDefaultRegistrationScope)
+            {
+                options.DefaultRegistrationScopes.Add("mcp:tools");
+            }
             options.ForwardResourceIndicator = true;
             options.CookieSecurePolicy = CookieSecurePolicy.SameAsRequest;
             options.ClientRegistrationValidator = (context, _) =>
             {
                 _lastRegistrationGrantTypes = context.GrantTypes.ToArray();
+                _lastRegistrationScopes = context.Scopes.ToArray();
                 return ValueTask.FromResult(_allowRegistration);
             };
             options.AuthorizationValidator = static (_, _) => ValueTask.FromResult(true);
@@ -68,7 +83,7 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
                     TokenType = "Bearer",
                     ExpiresIn = TimeSpan.FromMinutes(5),
                     Subject = "user-123",
-                    Audience = context.Resource ?? Resource,
+                    Audience = _returnWrongAudience ? "https://other.example.com" : context.Resource ?? Resource,
                     TokenId = $"jti-{tokenNumber}",
                 });
             };
@@ -77,6 +92,159 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
         Builder.Services.AddSingleton<IHttpClientFactory>(_upstream);
         Builder.Services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+    }
+
+    [Fact]
+    public async Task DistributedCacheStoreDistinguishesMissingAndEmptyRecords()
+    {
+        await using var services = new ServiceCollection().AddDistributedMemoryCache().BuildServiceProvider();
+        var store = new DistributedCacheMcpOAuthProxyStore(services.GetRequiredService<IDistributedCache>());
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.Null(await store.GetAsync("record", cancellationToken));
+        Assert.Null(await store.TakeAsync("record", cancellationToken));
+
+        await store.SetAsync("record", ReadOnlyMemory<byte>.Empty, TestConstants.DefaultTimeout, cancellationToken);
+        Assert.True((await store.GetAsync("record", cancellationToken)).HasValue);
+        Assert.True((await store.TakeAsync("record", cancellationToken)).HasValue);
+        Assert.Null(await store.GetAsync("record", cancellationToken));
+    }
+
+    [Fact]
+    public async Task DistributedCacheStoreSupportsAnInitialRefreshFamily()
+    {
+        Builder.Services.AddDistributedMemoryCache();
+        Builder.Services.AddSingleton<IMcpOAuthProxyStore, DistributedCacheMcpOAuthProxyStore>();
+        await using var app = await StartServerAsync();
+        var registration = await RegisterClientAsync();
+        var authorization = await BeginAuthorizationAsync(registration.ClientId);
+        var code = await CompleteCallbackAsync(authorization.TransactionId);
+        var token = await ExchangeCodeAsync(registration.ClientId, code, authorization.CodeVerifier);
+
+        Assert.NotNull(token.RefreshToken);
+        var refreshed = await RefreshAsync(registration.ClientId, token.RefreshToken);
+        Assert.NotNull(refreshed.RefreshToken);
+        Assert.NotEqual(token.RefreshToken, refreshed.RefreshToken);
+    }
+
+    [Fact]
+    public async Task UpstreamHttpClientUsesBoundedResponsesAndDoesNotFollowRedirects()
+    {
+        const string clientName = "ModelContextProtocol.AspNetCore.Authentication.McpOAuthProxy";
+        var services = new ServiceCollection();
+        services.AddMcpOAuthProxy(static _ => { });
+        await using var provider = services.BuildServiceProvider();
+        var handlerFactory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+        var clientFactory = provider.GetRequiredService<IHttpClientFactory>();
+        var handler = handlerFactory.CreateHandler(clientName);
+        while (handler is DelegatingHandler delegatingHandler)
+        {
+            handler = Assert.IsAssignableFrom<HttpMessageHandler>(delegatingHandler.InnerHandler);
+        }
+
+        Assert.False(Assert.IsType<SocketsHttpHandler>(handler).AllowAutoRedirect);
+        using var client = clientFactory.CreateClient(clientName);
+        Assert.Equal(1024 * 1024, client.MaxResponseContentBufferSize);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OmittedRegistrationScopeUsesOnlyExplicitDefaults(bool configureDefaults)
+    {
+        _useDefaultRegistrationScope = configureDefaults;
+        await using var app = await StartServerAsync();
+
+        using var response = await HttpClient.PostAsJsonAsync(
+            "/oauth/register",
+            new OAuthProxyRegistrationTestRequest { RedirectUris = [ClientRedirectUri] },
+            OAuthProxyTestJsonContext.Default.OAuthProxyRegistrationTestRequest,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(configureDefaults ? ["mcp:tools"] : Array.Empty<string>(), _lastRegistrationScopes);
+    }
+
+    [Fact]
+    public async Task OmittedResourceIsBoundToTheSoleConfiguredResource()
+    {
+        await using var app = await StartServerAsync();
+        var registration = await RegisterClientAsync();
+        var authorization = await BeginAuthorizationAsync(registration.ClientId, resource: null);
+
+        Assert.Equal(Resource, authorization.UpstreamResource);
+
+        var code = await CompleteCallbackAsync(authorization.TransactionId);
+        _returnWrongAudience = true;
+        using var response = await PostTokenAsync(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["client_id"] = registration.ClientId,
+            ["redirect_uri"] = ClientRedirectUri,
+            ["code_verifier"] = authorization.CodeVerifier,
+        });
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "")]
+    [InlineData(false, "https://other.example.com")]
+    public async Task AuthorizationRejectsMissingOrDisallowedResource(bool allowMultipleResources, string? resource)
+    {
+        _allowMultipleResources = allowMultipleResources;
+        await using var app = await StartServerAsync();
+        var registration = await RegisterClientAsync();
+        var verifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(48));
+        var url = BuildAuthorizationUrl(registration.ClientId, "mcp:tools", resource, verifier);
+
+        using var response = await HttpClient.GetAsync(url, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var location = Assert.IsType<Uri>(response.Headers.Location);
+        Assert.Equal(ClientRedirectUri, location.GetLeftPart(UriPartial.Path));
+        Assert.Equal("invalid_target", QueryHelpers.ParseQuery(location.Query)["error"]);
+        Assert.Empty(_upstream.TokenRequests);
+    }
+
+    [Theory]
+    [InlineData("client_id")]
+    [InlineData("redirect_uri")]
+    [InlineData("code_verifier")]
+    [InlineData("resource")]
+    public async Task AuthorizationCodeRemainsUsableAfterARequestWithMismatchedBindings(string field)
+    {
+        await using var app = await StartServerAsync();
+        var registration = await RegisterClientAsync();
+        var authorization = await BeginAuthorizationAsync(registration.ClientId);
+        var code = await CompleteCallbackAsync(authorization.TransactionId);
+        var wrong = field switch
+        {
+            "client_id" => (await RegisterClientAsync()).ClientId,
+            "redirect_uri" => ClientRedirectUri + "/other",
+            "code_verifier" => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(48)),
+            "resource" => "https://other.example.com",
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        var fields = new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["client_id"] = registration.ClientId,
+            ["redirect_uri"] = ClientRedirectUri,
+            ["code_verifier"] = authorization.CodeVerifier,
+            ["resource"] = Resource,
+        };
+        fields[field] = wrong;
+
+        using var failed = await PostTokenAsync(fields);
+
+        Assert.Equal(HttpStatusCode.BadRequest, failed.StatusCode);
+        Assert.Equal(0, _tokenNumber);
+        await ExchangeCodeAsync(registration.ClientId, code, authorization.CodeVerifier);
+        Assert.Equal(1, _tokenNumber);
     }
 
     [Fact]
@@ -264,6 +432,71 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
         await ExchangeCodeAsync(registration.ClientId, proxyCode, authorization.CodeVerifier);
 
         Assert.Equal(["mcp:tools"], _lastMintedScopes);
+    }
+
+    [Fact]
+    public async Task NarrowRefreshDoesNotReplaceTheOriginalGrant()
+    {
+        _upstream.AuthorizationScope = "mcp:tools mcp:read";
+        _upstream.RefreshScope = "mcp:tools mcp:read";
+        await using var app = await StartServerAsync();
+        var registration = await RegisterClientAsync("mcp:tools mcp:read");
+        var authorization = await BeginAuthorizationAsync(registration.ClientId, "mcp:tools mcp:read");
+        var proxyCode = await CompleteCallbackAsync(authorization.TransactionId);
+        var token = await ExchangeCodeAsync(registration.ClientId, proxyCode, authorization.CodeVerifier);
+
+        var narrowed = await RefreshAsync(registration.ClientId, token.RefreshToken!, "mcp:tools");
+        Assert.Equal(["mcp:tools"], _lastMintedScopes);
+
+        await RefreshAsync(registration.ClientId, narrowed.RefreshToken!, "mcp:read");
+        Assert.Equal(["mcp:read"], _lastMintedScopes);
+    }
+
+    [Fact]
+    public async Task EmptyScopeIntersectionDoesNotMintATokenOrLoseTheRotatedCredential()
+    {
+        _upstream.RefreshScope = "mcp:read";
+        await using var app = await StartServerAsync();
+        var registration = await RegisterClientAsync();
+        var authorization = await BeginAuthorizationAsync(registration.ClientId);
+        var proxyCode = await CompleteCallbackAsync(authorization.TransactionId);
+        var token = await ExchangeCodeAsync(registration.ClientId, proxyCode, authorization.CodeVerifier);
+        var mintedBefore = _tokenNumber;
+
+        using var response = await PostTokenAsync(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = token.RefreshToken!,
+            ["client_id"] = registration.ClientId,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(mintedBefore, _tokenNumber);
+        _upstream.RefreshScope = "mcp:tools";
+        await RefreshAsync(registration.ClientId, token.RefreshToken!);
+        Assert.Equal("upstream-refresh-2", _upstream.TokenRequests[2]["refresh_token"]);
+    }
+
+    [Fact]
+    public async Task RefreshStopsWhenTheClientRegistrationIsNoLongerActive()
+    {
+        await using var app = await StartServerAsync();
+        var registration = await RegisterClientAsync();
+        var authorization = await BeginAuthorizationAsync(registration.ClientId);
+        var proxyCode = await CompleteCallbackAsync(authorization.TransactionId);
+        var token = await ExchangeCodeAsync(registration.ClientId, proxyCode, authorization.CodeVerifier);
+        await _store.RemoveAsync(Assert.Single(_store.Keys, key => key.Contains(":client:", StringComparison.Ordinal)),
+            TestContext.Current.CancellationToken);
+
+        using var response = await PostTokenAsync(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = token.RefreshToken!,
+            ["client_id"] = registration.ClientId,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Single(_upstream.TokenRequests);
     }
 
     [Fact]
@@ -502,23 +735,12 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
         return new(document.RootElement.GetProperty("client_id").GetString()!);
     }
 
-    private async Task<AuthorizationStart> BeginAuthorizationAsync(string clientId, string scope = "mcp:tools")
+    private async Task<AuthorizationStart> BeginAuthorizationAsync(
+        string clientId, string scope = "mcp:tools", string? resource = Resource)
     {
         var verifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(48));
-        var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        var url = QueryHelpers.AddQueryString(
-            "/oauth/authorize",
-            new Dictionary<string, string?>
-            {
-                ["client_id"] = clientId,
-                ["redirect_uri"] = ClientRedirectUri,
-                ["response_type"] = "code",
-                ["code_challenge"] = challenge,
-                ["code_challenge_method"] = "S256",
-                ["scope"] = scope,
-                ["state"] = "client-state",
-                ["resource"] = Resource,
-            });
+        var challenge = CreateChallenge(verifier);
+        var url = BuildAuthorizationUrl(clientId, scope, resource, verifier);
 
         using var response = await HttpClient.GetAsync(url, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -533,6 +755,24 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
             query["state"].ToString(),
             query["resource"].ToString());
     }
+
+    private static string CreateChallenge(string verifier) =>
+        WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+
+    private static string BuildAuthorizationUrl(string clientId, string scope, string? resource, string verifier) =>
+        QueryHelpers.AddQueryString(
+            "/oauth/authorize",
+            new Dictionary<string, string?>
+            {
+                ["client_id"] = clientId,
+                ["redirect_uri"] = ClientRedirectUri,
+                ["response_type"] = "code",
+                ["code_challenge"] = CreateChallenge(verifier),
+                ["code_challenge_method"] = "S256",
+                ["scope"] = scope,
+                ["state"] = "client-state",
+                ["resource"] = resource,
+            });
 
     private async Task<string> CompleteCallbackAsync(string transactionId)
     {
@@ -562,14 +802,20 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
         return await ReadTokenAsync(response);
     }
 
-    private async Task<TokenResult> RefreshAsync(string clientId, string refreshToken)
+    private async Task<TokenResult> RefreshAsync(string clientId, string refreshToken, string? scope = null)
     {
-        using var response = await PostTokenAsync(new Dictionary<string, string>
+        var fields = new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
             ["refresh_token"] = refreshToken,
             ["client_id"] = clientId,
-        });
+        };
+        if (scope is not null)
+        {
+            fields["scope"] = scope;
+        }
+
+        using var response = await PostTokenAsync(fields);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await ReadTokenAsync(response);
     }
@@ -661,6 +907,10 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
 
         public int DiscoveryRequests { get; private set; }
 
+        public string AuthorizationScope { get; set; } = "mcp:tools";
+
+        public string RefreshScope { get; set; } = "mcp:tools";
+
         public bool FailNextRefreshRequest { get; set; }
 
         public bool BlockNextRefreshRequest { get; set; }
@@ -736,10 +986,11 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
             }
 
             var suffix = isRefresh ? "2" : "1";
+            var scope = isRefresh ? RefreshScope : AuthorizationScope;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    $$"""{"access_token":"upstream-access-{{suffix}}","refresh_token":"upstream-refresh-{{suffix}}","id_token":"upstream-id-{{suffix}}","token_type":"Bearer","expires_in":3600,"scope":"mcp:tools"}""",
+                    $$"""{"access_token":"upstream-access-{{suffix}}","refresh_token":"upstream-refresh-{{suffix}}","id_token":"upstream-id-{{suffix}}","token_type":"Bearer","expires_in":3600,"scope":"{{scope}}"}""",
                     Encoding.UTF8,
                     "application/json"),
             };

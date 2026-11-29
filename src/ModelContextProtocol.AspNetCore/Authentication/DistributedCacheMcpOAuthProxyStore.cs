@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Caching.Distributed;
+
 namespace ModelContextProtocol.AspNetCore.Authentication;
 
 /// <summary>
@@ -36,7 +37,13 @@ public sealed class DistributedCacheMcpOAuthProxyStore(IDistributedCache cache) 
     public async ValueTask<ReadOnlyMemory<byte>?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        return await cache.GetAsync(key, cancellationToken).ConfigureAwait(false);
+        var value = await cache.GetAsync(key, cancellationToken).ConfigureAwait(false);
+        if (value is null)
+        {
+            return null;
+        }
+
+        return new ReadOnlyMemory<byte>(value);
     }
 
     /// <inheritdoc />
@@ -49,12 +56,13 @@ public sealed class DistributedCacheMcpOAuthProxyStore(IDistributedCache cache) 
         try
         {
             var value = await cache.GetAsync(key, cancellationToken).ConfigureAwait(false);
-            if (value is not null)
+            if (value is null)
             {
-                await cache.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
+                return null;
             }
 
-            return value;
+            await cache.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
+            return new ReadOnlyMemory<byte>(value);
         }
         finally
         {
