@@ -44,11 +44,21 @@ public abstract partial class McpClient : McpSession
         CancellationToken cancellationToken = default)
     {
         Throw.IfNull(clientTransport);
+        var validatedOptions = McpClientImpl.ValidateAndSnapshotOptions(clientOptions);
 
         var transport = await clientTransport.ConnectAsync(cancellationToken).ConfigureAwait(false);
         var endpointName = clientTransport.Name;
 
-        var clientSession = new McpClientImpl(transport, endpointName, clientOptions, loggerFactory);
+        McpClientImpl clientSession;
+        try
+        {
+            clientSession = new McpClientImpl(transport, endpointName, clientOptions, loggerFactory, validatedOptions);
+        }
+        catch
+        {
+            await transport.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
         try
         {
             await clientSession.ConnectAsync(cancellationToken).ConfigureAwait(false);
@@ -117,10 +127,20 @@ public abstract partial class McpClient : McpSession
         Throw.IfNull(resumeOptions);
         Throw.IfNull(resumeOptions.ServerCapabilities);
         Throw.IfNull(resumeOptions.ServerInfo);
+        var validatedOptions = McpClientImpl.ValidateAndSnapshotOptions(clientOptions);
 
         var transport = await clientTransport.ConnectAsync(cancellationToken).ConfigureAwait(false);
 
-        McpClientImpl clientSession = new(transport, clientTransport.Name, clientOptions, loggerFactory);
+        McpClientImpl clientSession;
+        try
+        {
+            clientSession = new(transport, clientTransport.Name, clientOptions, loggerFactory, validatedOptions);
+        }
+        catch
+        {
+            await transport.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
         clientSession.ResumeSession(resumeOptions);
         
         return clientSession;

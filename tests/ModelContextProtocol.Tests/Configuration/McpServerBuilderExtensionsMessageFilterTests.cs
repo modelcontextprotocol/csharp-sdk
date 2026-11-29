@@ -836,6 +836,98 @@ public class McpServerBuilderExtensionsMessageFilterTests(ITestOutputHelper test
         Assert.Equal("modifiedByFilter1", observedValues[1]);
     }
 
+    [Fact]
+    public async Task AddIncomingMessageFilter_ThrowingOnClientResponse_FailsPendingServerRequest()
+    {
+        RequestId? serverPingId = null;
+
+        McpServerBuilder
+            .WithMessageFilters(filters =>
+            {
+                filters.AddOutgoingFilter(next => (context, cancellationToken) =>
+                {
+                    if (context.JsonRpcMessage is JsonRpcRequest { Method: RequestMethods.Ping } req)
+                    {
+                        serverPingId = req.Id;
+                    }
+
+                    return next(context, cancellationToken);
+                });
+                filters.AddIncomingFilter(next => (context, cancellationToken) =>
+                {
+                    if (context.JsonRpcMessage is JsonRpcResponse resp && resp.Id == serverPingId)
+                    {
+                        throw new InvalidOperationException("Rejected client response");
+                    }
+
+                    return next(context, cancellationToken);
+                });
+            })
+            .WithTools<TestTool>();
+
+        StartServer();
+
+        await using McpClient client = await CreateMcpClientForServer(new McpClientOptions
+        {
+            ProtocolVersion = "2025-11-25",
+        });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Server.SendRequestAsync(
+                new JsonRpcRequest { Method = RequestMethods.Ping },
+                TestContext.Current.CancellationToken));
+        Assert.Equal("Rejected client response", ex.Message);
+    }
+
+    [Fact]
+    public async Task AddIncomingMessageFilter_ThrowingAfterNext_DoesNotSendDuplicateErrorResponse()
+    {
+        int repliesSentForListTools = 0;
+        RequestId? listToolsId = null;
+        var postThrowReached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        McpServerBuilder
+            .WithMessageFilters(filters =>
+            {
+                filters.AddIncomingFilter(next => async (context, cancellationToken) =>
+                {
+                    if (context.JsonRpcMessage is JsonRpcRequest { Method: RequestMethods.ToolsList } req)
+                    {
+                        listToolsId = req.Id;
+                        await next(context, cancellationToken);
+                        postThrowReached.TrySetResult(true);
+                        throw new InvalidOperationException("Post-response failure");
+                    }
+
+                    await next(context, cancellationToken);
+                });
+                filters.AddOutgoingFilter(next => (context, cancellationToken) =>
+                {
+                    if (context.JsonRpcMessage is JsonRpcMessageWithId msg && msg.Id == listToolsId)
+                    {
+                        Interlocked.Increment(ref repliesSentForListTools);
+                    }
+
+                    return next(context, cancellationToken);
+                });
+            })
+            .WithTools<TestTool>();
+
+        StartServer();
+
+        await using McpClient client = await CreateMcpClientForServer();
+
+        var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Single(tools);
+
+        await postThrowReached.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+
+        // Follow-up round-trip ensures any erroneous duplicate error would have been flushed.
+        await client.CallToolAsync("test_tool_method", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, repliesSentForListTools);
+    }
+
     public sealed class TestTool
     {
         [McpServerTool]

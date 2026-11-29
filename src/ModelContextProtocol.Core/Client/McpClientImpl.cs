@@ -12,6 +12,28 @@ namespace ModelContextProtocol.Client;
 #pragma warning disable MCPEXP002
 internal sealed partial class McpClientImpl : McpClient
 {
+    private static readonly HashSet<string> s_reservedCoreRequestMethods = new(StringComparer.Ordinal)
+    {
+        RequestMethods.Ping,
+        RequestMethods.SamplingCreateMessage,
+        RequestMethods.RootsList,
+        RequestMethods.ElicitationCreate,
+        RequestMethods.Initialize,
+        RequestMethods.ServerDiscover,
+        RequestMethods.ToolsList,
+        RequestMethods.ToolsCall,
+        RequestMethods.PromptsList,
+        RequestMethods.PromptsGet,
+        RequestMethods.ResourcesList,
+        RequestMethods.ResourcesRead,
+        RequestMethods.ResourcesTemplatesList,
+        RequestMethods.ResourcesSubscribe,
+        RequestMethods.ResourcesUnsubscribe,
+        RequestMethods.LoggingSetLevel,
+        RequestMethods.CompletionComplete,
+        RequestMethods.SubscriptionsListen,
+    };
+
     private static Implementation DefaultImplementation { get; } = new()
     {
         Name = AssemblyNameHelper.DefaultAssemblyName.Name ?? nameof(McpClient),
@@ -42,10 +64,17 @@ internal sealed partial class McpClientImpl : McpClient
     /// <param name="endpointName">The name of the endpoint for logging and debug purposes.</param>
     /// <param name="options">Options for the client, defining protocol version and capabilities.</param>
     /// <param name="loggerFactory">The logger factory.</param>
-    internal McpClientImpl(ITransport transport, string endpointName, McpClientOptions? options, ILoggerFactory? loggerFactory)
+    /// <param name="validatedOptions">Optional pre-validated and snapshotted client options.</param>
+    internal McpClientImpl(
+        ITransport transport,
+        string endpointName,
+        McpClientOptions? options,
+        ILoggerFactory? loggerFactory,
+        ValidatedOptionsSnapshot? validatedOptions = null)
 #pragma warning restore MCPEXP002
     {
-        options ??= new();
+        var snapshot = validatedOptions ?? ValidateAndSnapshotOptions(options);
+        options = snapshot.Options;
 
         _transport = transport;
         _endpointName = $"Client ({options.ClientInfo?.Name ?? DefaultImplementation.Name} {options.ClientInfo?.Version ?? DefaultImplementation.Version})";
@@ -55,7 +84,14 @@ internal sealed partial class McpClientImpl : McpClient
         var notificationHandlers = new NotificationHandlers();
         var requestHandlers = new RequestHandlers();
 
-        RegisterHandlers(options, notificationHandlers, requestHandlers);
+        RegisterHandlers(options, snapshot.CustomRequestHandlers, notificationHandlers, requestHandlers);
+
+        var incomingMessageFilter = BuildMessageFilterPipeline(
+            snapshot.IncomingFilters,
+            nameof(McpClientMessageFilters.IncomingFilters));
+        var outgoingMessageFilter = BuildMessageFilterPipeline(
+            snapshot.OutgoingFilters,
+            nameof(McpClientMessageFilters.OutgoingFilters));
 
         _sessionHandler = new McpSessionHandler(
             isServer: false,
@@ -63,8 +99,8 @@ internal sealed partial class McpClientImpl : McpClient
             endpointName,
             requestHandlers,
             notificationHandlers,
-            incomingMessageFilter: null,
-            outgoingMessageFilter: null,
+            incomingMessageFilter,
+            outgoingMessageFilter,
             _logger);
 
         ToolDiscovered = tool => _toolCache[tool.Name] = tool;
@@ -88,7 +124,13 @@ internal sealed partial class McpClientImpl : McpClient
         };
     }
 
-    private void RegisterHandlers(McpClientOptions options, NotificationHandlers notificationHandlers, RequestHandlers requestHandlers)
+    private void RegisterHandlers(
+        McpClientOptions options,
+#pragma warning disable MCPEXP002
+        McpClientRequestHandler[] customRequestHandlers,
+#pragma warning restore MCPEXP002
+        NotificationHandlers notificationHandlers,
+        RequestHandlers requestHandlers)
     {
         McpClientHandlers handlers = options.Handlers;
 
@@ -159,6 +201,156 @@ internal sealed partial class McpClientImpl : McpClient
                 _options.Capabilities.Elicitation.Form = new();
             }
         }
+
+        ConfigureCustomRequestHandlers(customRequestHandlers, requestHandlers);
+    }
+
+    internal readonly struct ValidatedOptionsSnapshot(
+        McpClientOptions options,
+        McpClientMessageFilter[] incomingFilters,
+        McpClientMessageFilter[] outgoingFilters,
+#pragma warning disable MCPEXP002
+        McpClientRequestHandler[] customRequestHandlers)
+#pragma warning restore MCPEXP002
+    {
+        public McpClientOptions Options { get; } = options;
+        public McpClientMessageFilter[] IncomingFilters { get; } = incomingFilters;
+        public McpClientMessageFilter[] OutgoingFilters { get; } = outgoingFilters;
+#pragma warning disable MCPEXP002
+        public McpClientRequestHandler[] CustomRequestHandlers { get; } = customRequestHandlers;
+#pragma warning restore MCPEXP002
+    }
+
+    internal static ValidatedOptionsSnapshot ValidateAndSnapshotOptions(McpClientOptions? options)
+    {
+        options ??= new McpClientOptions();
+
+        var incomingFilters = SnapshotAndValidateFilters(options.Filters.Message.IncomingFilters, nameof(McpClientMessageFilters.IncomingFilters));
+        var outgoingFilters = SnapshotAndValidateFilters(options.Filters.Message.OutgoingFilters, nameof(McpClientMessageFilters.OutgoingFilters));
+
+#pragma warning disable MCPEXP002
+        McpClientRequestHandler[] customHandlersSnapshot;
+        if (options.RequestHandlers is { Count: > 0 } customHandlers)
+        {
+            customHandlersSnapshot = new McpClientRequestHandler[customHandlers.Count];
+            HashSet<string>? seenMethods = null;
+            for (int i = 0; i < customHandlers.Count; i++)
+            {
+                var entry = customHandlers[i];
+                if (entry is null)
+                {
+                    throw new InvalidOperationException(
+                        $"A custom request handler registered through {nameof(McpClientOptions)}.{nameof(McpClientOptions.RequestHandlers)} is null.");
+                }
+
+                if (string.IsNullOrWhiteSpace(entry.Method))
+                {
+                    throw new InvalidOperationException(
+                        $"A custom request handler registered through {nameof(McpClientOptions)}.{nameof(McpClientOptions.RequestHandlers)} has a null or empty {nameof(McpClientRequestHandler.Method)}.");
+                }
+
+                if (entry.Handler is null)
+                {
+                    throw new InvalidOperationException(
+                        $"The custom request handler for '{entry.Method}' has a null {nameof(McpClientRequestHandler.Handler)}.");
+                }
+
+                if (s_reservedCoreRequestMethods.Contains(entry.Method))
+                {
+                    throw new InvalidOperationException(
+                        $"A custom request handler registered through {nameof(McpClientOptions)}.{nameof(McpClientOptions.RequestHandlers)} " +
+                        $"uses the built-in MCP method '{entry.Method}'. Custom handlers cannot replace built-in methods.");
+                }
+
+                seenMethods ??= new HashSet<string>(StringComparer.Ordinal);
+                if (!seenMethods.Add(entry.Method))
+                {
+                    throw new InvalidOperationException(
+                        $"A custom request handler registered through {nameof(McpClientOptions)}.{nameof(McpClientOptions.RequestHandlers)} " +
+                        $"uses the method '{entry.Method}', which is already registered. Custom handlers cannot replace other custom handlers.");
+                }
+
+                customHandlersSnapshot[i] = entry;
+            }
+        }
+        else
+        {
+            customHandlersSnapshot = [];
+        }
+#pragma warning restore MCPEXP002
+
+        return new ValidatedOptionsSnapshot(options, incomingFilters, outgoingFilters, customHandlersSnapshot);
+    }
+
+    private static McpClientMessageFilter[] SnapshotAndValidateFilters(IList<McpClientMessageFilter> filters, string filterCollectionName)
+    {
+        if (filters.Count == 0)
+        {
+            return [];
+        }
+
+        var snapshot = new McpClientMessageFilter[filters.Count];
+        for (int i = 0; i < filters.Count; i++)
+        {
+            snapshot[i] = filters[i] ?? throw new InvalidOperationException(
+                $"A filter registered in {nameof(McpClientOptions)}.{nameof(McpClientOptions.Filters)}.{nameof(McpClientFilters.Message)}.{filterCollectionName} is null.");
+        }
+
+        return snapshot;
+    }
+
+    private void ConfigureCustomRequestHandlers(
+#pragma warning disable MCPEXP002
+        McpClientRequestHandler[] customHandlers,
+#pragma warning restore MCPEXP002
+        RequestHandlers requestHandlers)
+    {
+#pragma warning disable MCPEXP002
+        foreach (var entry in customHandlers)
+        {
+            if (requestHandlers.ContainsKey(entry.Method))
+            {
+                throw new InvalidOperationException(
+                    $"A custom request handler registered through {nameof(McpClientOptions)}.{nameof(McpClientOptions.RequestHandlers)} " +
+                    $"uses the method '{entry.Method}', which is already registered. Custom handlers cannot replace built-in or other custom handlers.");
+            }
+
+            var handler = entry.Handler;
+            requestHandlers[entry.Method] = (request, cancellationToken) =>
+            {
+                var context = new McpClientRequestContext<JsonNode?>(this, request, request.Params);
+                return handler(context, cancellationToken).AsTask();
+            };
+        }
+#pragma warning restore MCPEXP002
+    }
+
+    private JsonRpcMessageFilter BuildMessageFilterPipeline(McpClientMessageFilter[] snapshot, string filterCollectionName)
+    {
+        if (snapshot.Length == 0)
+        {
+            return next => next;
+        }
+
+        return next =>
+        {
+            McpClientMessageHandler current = (context, cancellationToken) =>
+                next(context.JsonRpcMessage, cancellationToken);
+
+            for (int i = snapshot.Length - 1; i >= 0; i--)
+            {
+                current = snapshot[i](current) ?? throw new InvalidOperationException(
+                    $"A filter registered in {nameof(McpClientOptions)}.{nameof(McpClientOptions.Filters)}.{nameof(McpClientFilters.Message)}.{filterCollectionName} returned null.");
+            }
+
+            return (message, cancellationToken) =>
+            {
+                // Ensure message has a Context so Items can be shared through the pipeline.
+                message.Context ??= new();
+                var context = new McpClientMessageContext(this, message);
+                return current(context, cancellationToken);
+            };
+        };
     }
 
     /// <inheritdoc/>
@@ -701,6 +893,12 @@ internal sealed partial class McpClientImpl : McpClient
             }
         }
 
+        // Snapshot pre-filter Items so MRTR retries start with fresh per-message Items while
+        // preserving internal entries (such as ToolContextKey) and any caller-supplied Items.
+        KeyValuePair<string, object?>[]? initialItems = request.Context?.Items is { Count: > 0 } existingItems
+            ? [.. existingItems]
+            : null;
+
         const int maxRetries = 10;
 
         InjectRequestMetaIfNeeded(request);
@@ -741,7 +939,12 @@ internal sealed partial class McpClientImpl : McpClient
                         paramsObj.Remove("requestState");
                     }
 
-                    request = new JsonRpcRequest { Method = request.Method, Params = paramsObj, Context = request.Context };
+                    request = new JsonRpcRequest
+                    {
+                        Method = request.Method,
+                        Params = paramsObj,
+                        Context = CloneContextForRetry(request.Context, initialItems),
+                    };
                     InjectRequestMetaIfNeeded(request);
                 }
                 else if (inputRequiredResult.RequestState is not null)
@@ -751,7 +954,12 @@ internal sealed partial class McpClientImpl : McpClient
                     paramsObj["requestState"] = inputRequiredResult.RequestState;
                     paramsObj.Remove("inputResponses");
 
-                    request = new JsonRpcRequest { Method = request.Method, Params = paramsObj, Context = request.Context };
+                    request = new JsonRpcRequest
+                    {
+                        Method = request.Method,
+                        Params = paramsObj,
+                        Context = CloneContextForRetry(request.Context, initialItems),
+                    };
                     InjectRequestMetaIfNeeded(request);
                 }
                 else
@@ -769,6 +977,42 @@ internal sealed partial class McpClientImpl : McpClient
         }
 
         throw new McpException($"Server returned InputRequiredResult more than {maxRetries} times.");
+    }
+
+    private static JsonRpcMessageContext? CloneContextForRetry(
+        JsonRpcMessageContext? source,
+        KeyValuePair<string, object?>[]? initialItems)
+    {
+        if (source is null && initialItems is null)
+        {
+            return null;
+        }
+
+        Dictionary<string, object?>? clonedItems = null;
+        if (initialItems is { Length: > 0 })
+        {
+            clonedItems = new Dictionary<string, object?>(initialItems.Length);
+            foreach (var kvp in initialItems)
+            {
+                clonedItems[kvp.Key] = kvp.Value;
+            }
+        }
+
+        return new JsonRpcMessageContext
+        {
+            RelatedTransport = source?.RelatedTransport,
+            ExecutionContext = source?.ExecutionContext,
+            User = source?.User,
+            Items = clonedItems,
+#pragma warning disable MCPEXP002
+            RoutingName = source?.RoutingName,
+#pragma warning restore MCPEXP002
+            ProtocolVersion = source?.ProtocolVersion,
+            ClientInfo = source?.ClientInfo,
+            ClientCapabilities = source?.ClientCapabilities,
+            LogLevel = source?.LogLevel,
+            RequestTimeout = source?.RequestTimeout,
+        };
     }
 
     /// <summary>
