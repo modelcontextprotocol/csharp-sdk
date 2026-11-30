@@ -124,8 +124,20 @@ public sealed class McpServerToolCreateOptions
     /// The default is <see langword="false"/>.
     /// </value>
     /// <remarks>
+    /// <para>
     /// When enabled, the tool will attempt to populate the <see cref="Tool.OutputSchema"/>
     /// and provide structured content in the <see cref="CallToolResult.StructuredContent"/> property.
+    /// </para>
+    /// <para>
+    /// For supported schemas inferred from a method's return type, required nullable members
+    /// omitted by the default <see cref="System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull"/>
+    /// policy are included as null in structured content. Explicit schemas and separately supplied
+    /// <see cref="AIFunction"/> instances are not changed. Custom serialization resolvers are left untouched.
+    /// Custom converters, polymorphic types, and extension data retain their configured behavior and are not
+    /// traversed for repair. Required nulls are restored on opaque object members when their schema permits null,
+    /// but non-null opaque values are not traversed. Other schema-described members may still be repaired. This
+    /// option does not validate or repair other output mismatches.
+    /// </para>
     /// </remarks>
     public bool UseStructuredContent { get; set; }
 

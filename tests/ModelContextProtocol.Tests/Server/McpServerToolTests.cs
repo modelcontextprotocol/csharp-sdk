@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using ModelContextProtocol.Tests.Utils;
 using Moq;
 using System.ComponentModel;
 using System.Reflection;
@@ -493,6 +494,1317 @@ public partial class McpServerToolTests
     }
 
     [Theory]
+    [InlineData("2025-11-25")]
+    [InlineData("2026-07-28")]
+    public async Task StructuredOutput_GeneratedSchema_PreservesRequiredNulls(string protocolVersion)
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", null),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(protocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.False(result.StructuredContent.Value.TryGetProperty("optional", out _));
+        Assert.DoesNotContain("\"note\"", Assert.IsType<TextContentBlock>(result.Content[0]).Text);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_DefaultOptions_PreservesRequiredNulls()
+    {
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions);
+        if (!JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            options.TypeInfoResolverChain.Insert(0, JsonContext2.Default);
+        }
+
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_PreservesNullsAlongsideEmptyObject()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedWithEmpty("42", null, new()),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.Equal(JsonValueKind.Object, result.StructuredContent.Value.GetProperty("extra").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_PreservesRecursiveRequiredNulls()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedRecursive("42", null, null),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("next").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_WithNoOpSchemaOptions_PreservesRequiredNulls()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", null),
+            new()
+            {
+                UseStructuredContent = true,
+                SerializerOptions = ScopedOutputSerializerOptions(),
+                SchemaCreateOptions = new AIJsonSchemaCreateOptions(),
+            });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_PreservesRequiredNullsForAsyncReturnTypes()
+    {
+        Func<Task<ScopedOrder>> task = static () => Task.FromResult(new ScopedOrder("42", null));
+        McpServerTool taskTool = McpServerTool.Create(
+            task,
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+        CallToolResult taskResult = await taskTool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Func<ValueTask<ScopedOrder>> valueTask = static () => new(new ScopedOrder("43", null));
+        McpServerTool valueTaskTool = McpServerTool.Create(
+            valueTask,
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+        CallToolResult valueTaskResult = await valueTaskTool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(taskResult.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, taskResult.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.NotNull(valueTaskResult.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, valueTaskResult.StructuredContent.Value.GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(taskTool.ProtocolTool.OutputSchema!.Value, taskResult.StructuredContent);
+        AssertMatchesJsonSchema(valueTaskTool.ProtocolTool.OutputSchema!.Value, valueTaskResult.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_PreservesNonNullValues()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", "hello"),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal("hello", result.StructuredContent.Value.GetProperty("note").GetString());
+        Assert.False(result.StructuredContent.Value.TryGetProperty("optional", out _));
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_PreservesNestedRequiredNulls()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedEnvelope(new ScopedParcel { Id = "42", Label = null }),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("parcel").GetProperty("label").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_PreservesNestedAndSiblingRequiredNulls()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedMultipleNested(
+                null,
+                new ScopedParcel { Id = "first", Label = null },
+                new ScopedParcel { Id = "second", Label = null }),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("first").GetProperty("label").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("second").GetProperty("label").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_PreservesRequiredNullsInArrays()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder[] { new("42", null) },
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value[0].GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_GeneratedSchema_PreservesRequiredNullsInDictionaries()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new Dictionary<string, ScopedOrder> { ["first"] = new("42", null) },
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("first").GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_ExplicitSchema_DoesNotChangeOmittedNulls()
+    {
+        using JsonDocument schema = JsonDocument.Parse("""{"type":"object","properties":{"note":{"type":"string"}}}""");
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", null),
+            new() { UseStructuredContent = true, OutputSchema = schema.RootElement.Clone(), SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.False(result.StructuredContent.Value.TryGetProperty("note", out _));
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_SourceGeneratedMetadata_PreservesRequiredNulls()
+    {
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions) { TypeInfoResolver = JsonContext2.Default };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.False(result.StructuredContent.Value.TryGetProperty("optional", out _));
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_ExplicitAIFunction_DoesNotChangeOmittedNulls()
+    {
+        AIFunction function = AIFunctionFactory.Create(
+            (Func<ScopedOrder>)(() => new ScopedOrder("42", null)),
+            new AIFunctionFactoryOptions { SerializerOptions = ScopedOutputSerializerOptions() });
+        McpServerTool tool = McpServerTool.Create(function, new() { UseStructuredContent = true });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.False(result.StructuredContent.Value.TryGetProperty("note", out _));
+    }
+
+    [Fact]
+    public async Task StructuredOutput_CustomTypeInfoResolver_DoesNotBreakSerialization()
+    {
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions) { TypeInfoResolver = new ScopedStrictResolver() };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", "not-null"),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal("not-null", result.StructuredContent.Value.GetProperty("note").GetString());
+    }
+
+    [Fact]
+    public async Task StructuredOutput_DefaultResolverModifier_IsNotWrapped()
+    {
+        DefaultJsonTypeInfoResolver resolver = new();
+        resolver.Modifiers.Add(typeInfo =>
+        {
+            if (typeInfo.Type == typeof(ScopedOrder) && !ReferenceEquals(typeInfo.Options.TypeInfoResolver, resolver))
+            {
+                throw new InvalidOperationException("The configured resolver was replaced.");
+            }
+        });
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions) { TypeInfoResolver = resolver };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.Null(result.IsError);
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_DefaultResolverSubclass_IsNotWrapped()
+    {
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions)
+        {
+            TypeInfoResolver = new ScopedStrictDefaultResolver(),
+        };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.Null(result.IsError);
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_RuntimeDerivedType_PreservesRequiredNulls()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            (Func<ScopedBaseOrder>)(static () => new ScopedDerivedOrder { Id = "42", Note = null }),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_RuntimeDerivedType_UsesDerivedPlanWhenBasePlanIsUnavailable()
+    {
+        DefaultJsonTypeInfoResolver resolver = new();
+        resolver.Modifiers.Add(typeInfo =>
+        {
+            if (typeInfo.Type == typeof(ScopedBaseOrder))
+            {
+                typeInfo.Properties.Single(property => property.Name == "note").ShouldSerialize = static (_, _) => false;
+            }
+        });
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions) { TypeInfoResolver = resolver };
+        ScopedDerivedOrder value = new() { Id = "42", Note = "present" };
+        JsonElement ordinary = JsonSerializer.SerializeToElement(value, options.GetTypeInfo(typeof(object)));
+        Assert.Equal("present", ordinary.GetProperty("note").GetString());
+        value = new ScopedDerivedOrder { Id = "42", Note = null };
+
+        McpServerTool tool = McpServerTool.Create(
+            (Func<ScopedBaseOrder>)(() => value),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_RuntimeDerivedCustomBehavior_IsNotOverridden()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            (Func<ScopedBaseEnvelope>)(static () => new ScopedDerivedEnvelope
+            {
+                Normal = new() { Id = "normal", Label = null },
+                Arbitrary = new ScopedParcel { Id = "opaque", Label = null },
+                Custom = new ScopedParcel { Id = "converter", Label = null },
+            }),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("normal").GetProperty("label").ValueKind);
+        Assert.False(result.StructuredContent.Value.GetProperty("arbitrary").TryGetProperty("label", out _));
+        Assert.Equal("omitted", result.StructuredContent.Value.GetProperty("custom").GetString());
+    }
+
+    [Fact]
+    public async Task StructuredOutput_RuntimeDerivedScalarConverter_DoesNotObservePatches()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            (Func<ScopedBaseEnvelope>)(static () => new ScopedDerivedScalarConverter
+            {
+                Normal = new() { Id = "normal", Label = null },
+            }),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("normal").GetProperty("label").ValueKind);
+        Assert.Equal("omitted", result.StructuredContent.Value.GetProperty("extra").GetString());
+    }
+
+    [Fact]
+    public async Task StructuredOutput_AlternatingRuntimeDerivedTypes_PreservesRequiredNulls()
+    {
+        int next = 0;
+        Func<ScopedBaseOrder> method = () => next++ % 2 == 0
+            ? new ScopedDerivedOrder { Id = "42", Note = null }
+            : new ScopedOtherDerivedOrder { Id = "43", Note = null };
+        McpServerTool tool = McpServerTool.Create(
+            method,
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        for (int i = 0; i < 8; i++)
+        {
+            CallToolResult result = await tool.InvokeAsync(
+                CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+            Assert.NotNull(result.StructuredContent);
+            Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task StructuredOutput_IgnoredOpaqueProperty_DoesNotDisableRecovery()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedIgnoredOpaque("42", null),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.False(result.StructuredContent.Value.TryGetProperty("arbitrary", out _));
+    }
+
+    [Fact]
+    public async Task StructuredOutput_ExtensionData_RepairsSchemaMembersWithoutChangingExtensionValues()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedExtensionEnvelope
+            {
+                Normal = new() { Id = "normal", Label = null },
+                Additional = new Dictionary<string, object?>
+                {
+                    ["arbitrary"] = new ScopedParcel { Id = "opaque", Label = null },
+                },
+            },
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("normal").GetProperty("label").ValueKind);
+        Assert.False(result.StructuredContent.Value.GetProperty("arbitrary").TryGetProperty("label", out _));
+    }
+
+    [Fact]
+    public async Task StructuredOutput_NullableEnum_PreservesRequiredNull()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedEnumOrder(null),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("status").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_IgnoreReadOnlyFields_DoesNotIgnoreReadOnlyProperties()
+    {
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.IgnoreReadOnlyFields = true;
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedReadOnlyOrder(null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_IgnoreReadOnlyFields_PreservesRequiredNullCollection()
+    {
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.IncludeFields = true;
+        options.IgnoreReadOnlyFields = true;
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedReadOnlyCollectionField(null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("items").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_IgnoreReadOnlyProperties_PreservesRequiredNullCollection()
+    {
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.IgnoreReadOnlyProperties = true;
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedReadOnlyCollection(null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("items").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_RequiredNull_DoesNotReadGetterAgain()
+    {
+        ScopedCounting value = new() { Note = null };
+        McpServerTool tool = McpServerTool.Create(
+            () => value,
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.Equal(2, value.Reads);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_KeepNulls_RespectsSerializerOptions()
+    {
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOrder("42", null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("optional").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StructuredOutput_ExplicitIgnoreAndConverter_AreNotOverridden(bool sourceGenerated)
+    {
+        JsonSerializerOptions options = sourceGenerated
+            ? new(McpJsonUtilities.DefaultOptions) { TypeInfoResolver = JsonContext2.Default }
+            : ScopedOutputSerializerOptions();
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOverrides { Ignore = null, Converted = null, Change = null },
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("change").ValueKind);
+        Assert.False(result.StructuredContent.Value.TryGetProperty("ignore", out _));
+        Assert.False(result.StructuredContent.Value.TryGetProperty("converted", out _));
+    }
+
+    [Fact]
+    public async Task StructuredOutput_RootObjectConverter_IsNotOverridden()
+    {
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.Converters.Add(new ScopedObjectConverter());
+        McpServerTool tool = McpServerTool.Create(
+            (Func<ScopedBaseOrder>)(static () => new ScopedDerivedOrder { Id = "42", Note = null }),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal("custom", result.StructuredContent.Value.GetProperty("id").GetString());
+        Assert.False(result.StructuredContent.Value.TryGetProperty("note", out _));
+    }
+
+    [Fact]
+    public async Task StructuredOutput_RequiredNullsWithBooleanTrueSchemas_AreRestored()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedBooleanSchemaOutput(null, null, null),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        JsonElement schema = tool.ProtocolTool.OutputSchema!.Value;
+        JsonElement properties = schema.GetProperty("properties");
+        Assert.Equal(JsonValueKind.True, properties.GetProperty("arbitrary").ValueKind);
+        Assert.Equal(JsonValueKind.True, properties.GetProperty("element").ValueKind);
+        Assert.Equal(JsonValueKind.True, properties.GetProperty("node").ValueKind);
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("arbitrary").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("element").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("node").ValueKind);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_ExtensionDataDuplicateProperties_ArePreservedWhileRepairing()
+    {
+        using JsonDocument extensionValue = JsonDocument.Parse("\"extension\"");
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedDuplicateExtension
+            {
+                Id = "model",
+                Note = null,
+                Additional = new Dictionary<string, JsonElement> { ["id"] = extensionValue.RootElement.Clone() },
+            },
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(2, result.StructuredContent.Value.EnumerateObject().Count(static property => property.Name == "id"));
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_UsesConfiguredMaxDepthWhenRepairing()
+    {
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.MaxDepth = 128;
+        object deepValue = "leaf";
+        for (int i = 0; i < 70; i++)
+        {
+            deepValue = new object?[] { deepValue };
+        }
+
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedDeepOutput(null, deepValue),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        JsonElement nested = result.StructuredContent.Value.GetProperty("deep");
+        for (int i = 0; i < 70; i++)
+        {
+            nested = nested[0];
+        }
+
+        Assert.Equal("leaf", nested.GetString());
+    }
+
+    [Fact]
+    public async Task StructuredOutput_RepairsRequiredNullsWithinSerializerDepth()
+    {
+        ScopedDeepRecursive value = new() { Note = null, Next = null };
+        for (int i = 0; i < 40; i++)
+        {
+            value = new ScopedDeepRecursive { Note = "present", Next = value };
+        }
+
+        McpServerTool tool = McpServerTool.Create(
+            () => value,
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        JsonElement nested = result.StructuredContent.Value;
+        while (nested.TryGetProperty("next", out JsonElement next) && next.ValueKind == JsonValueKind.Object)
+        {
+            nested = next;
+        }
+
+        Assert.Equal(JsonValueKind.Null, nested.GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_DeepRecoveryDoesNotOverflowTheCallStack()
+    {
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.MaxDepth = 4096;
+
+        ScopedDeepRecursive nested = new() { Note = null, Next = null };
+        for (int i = 0; i < 1100; i++)
+        {
+            nested = new ScopedDeepRecursive { Note = "present", Next = nested };
+        }
+
+        McpServerTool tool = McpServerTool.Create(
+            () => nested,
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        JsonElement current = result.StructuredContent.Value;
+        int depth = 0;
+        while (current.TryGetProperty("next", out JsonElement next) && next.ValueKind == JsonValueKind.Object)
+        {
+            current = next;
+            depth++;
+        }
+
+        Assert.Equal(1100, depth);
+        Assert.Equal(JsonValueKind.Null, current.GetProperty("note").ValueKind);
+        Assert.Equal(JsonValueKind.Null, current.GetProperty("next").ValueKind);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_WideTypesDoNotExhaustRecoveryPlan()
+    {
+        const int precedingProperties = 1030;
+        DefaultJsonTypeInfoResolver resolver = new();
+        resolver.Modifiers.Add(typeInfo =>
+        {
+            if (typeInfo.Type != typeof(ScopedWideOutput))
+            {
+                return;
+            }
+
+            JsonPropertyInfo child = typeInfo.Properties.Single(property => property.Name == "child");
+            typeInfo.Properties.Remove(child);
+            for (int i = 0; i < precedingProperties; i++)
+            {
+                JsonPropertyInfo property = typeInfo.CreateJsonPropertyInfo(typeof(string), $"p{i}");
+                property.Get = static _ => "value";
+                typeInfo.Properties.Add(property);
+            }
+
+            typeInfo.Properties.Add(child);
+        });
+
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.TypeInfoResolver = resolver;
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedWideOutput { Child = new() { Note = null } },
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("child").GetProperty("note").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StructuredOutput_EncodedLocalReferenceUsesUriDecodedPointer(bool allowsNull)
+    {
+        AIJsonSchemaCreateOptions schemaOptions = new()
+        {
+            TransformSchemaNode = (_, node) =>
+            {
+                if (node is JsonObject obj &&
+                    obj["properties"] is JsonObject properties &&
+                    properties.ContainsKey("note"))
+                {
+                    properties["note"] = JsonNode.Parse("""{"$ref":"#/$defs/a%2F$defs%2Fb"}""");
+                    obj["$defs"] = JsonNode.Parse(allowsNull
+                        ? """{"a":{"$defs":{"b":{"type":["string","null"]}}},"a/$defs/b":{"type":"string"}}"""
+                        : """{"a":{"$defs":{"b":{"type":"string"}}},"a/$defs/b":{"type":["string","null"]}}""");
+                }
+
+                return node;
+            },
+        };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedReferenceOutput(null),
+            new()
+            {
+                UseStructuredContent = true,
+                SerializerOptions = ScopedOutputSerializerOptions(),
+                SchemaCreateOptions = schemaOptions,
+            });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(allowsNull, result.StructuredContent.Value.TryGetProperty("note", out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StructuredOutput_ReferencesToBooleanSchemasDoNotDisableSiblingRecovery(bool allowsNull)
+    {
+        AIJsonSchemaCreateOptions schemaOptions = new()
+        {
+            TransformSchemaNode = (_, node) =>
+            {
+                if (node is JsonObject obj && obj["properties"] is JsonObject properties && properties.ContainsKey("change"))
+                {
+                    obj["$defs"] = new JsonObject { ["value"] = JsonValue.Create(allowsNull) };
+                    properties["note"] = new JsonObject { ["$ref"] = "#/$defs/value" };
+                }
+
+                return node;
+            },
+        };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedPredicate(null, null),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions(), SchemaCreateOptions = schemaOptions });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(allowsNull, result.StructuredContent.Value.TryGetProperty("note", out _));
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("change").ValueKind);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_FollowsReferenceChainsForNestedRecovery()
+    {
+        AIJsonSchemaCreateOptions schemaOptions = new()
+        {
+            TransformSchemaNode = (_, node) =>
+            {
+                if (node is JsonObject obj && obj["properties"] is JsonObject properties && properties["nested"] is { } nested)
+                {
+                    JsonObject definitions = obj["$defs"] as JsonObject ?? new();
+                    definitions["alias"] = new JsonObject { ["$ref"] = "#/$defs/nestedSchema" };
+                    definitions["nestedSchema"] = nested.DeepClone();
+                    obj["$defs"] = definitions;
+                    properties["nested"] = new JsonObject { ["$ref"] = "#/$defs/alias" };
+                }
+
+                return node;
+            },
+        };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedReferenceEnvelope(new ScopedReferenceOutput(null)),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions(), SchemaCreateOptions = schemaOptions });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("nested").GetProperty("note").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 4096)]
+    [InlineData(true, 4096)]
+    public async Task StructuredOutput_LongReferenceChainDoesNotOverflowTheCallStack(bool cyclic, int maxDepth)
+    {
+        AIJsonSchemaCreateOptions schemaOptions = new()
+        {
+            TransformSchemaNode = (_, node) =>
+            {
+                if (node is JsonObject obj && obj["properties"] is JsonObject properties && properties.ContainsKey("note"))
+                {
+                    JsonObject definitions = [];
+                    for (int i = 0; i < 600; i++)
+                    {
+                        definitions[$"r{i}"] = new JsonObject { ["$ref"] = $"#/$defs/r{i + 1}" };
+                    }
+
+                    definitions["r600"] = cyclic
+                        ? new JsonObject { ["$ref"] = "#/$defs/r0" }
+                        : JsonNode.Parse("""{"type":["string","null"]}""");
+                    obj["$defs"] = definitions;
+                    properties["note"] = new JsonObject { ["$ref"] = "#/$defs/r0" };
+                }
+
+                return node;
+            },
+        };
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.MaxDepth = maxDepth;
+        TaskCompletionSource<McpServerTool> created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread thread = new(() =>
+        {
+            try
+            {
+                created.SetResult(McpServerTool.Create(
+                    () => new ScopedReferenceOutput(null),
+                    new() { UseStructuredContent = true, SerializerOptions = options, SchemaCreateOptions = schemaOptions }));
+            }
+            catch (Exception exception)
+            {
+                created.SetException(exception);
+            }
+        }, 256 * 1024)
+        { IsBackground = true };
+        thread.Start();
+
+        McpServerTool tool = await created.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(!cyclic, result.StructuredContent.Value.TryGetProperty("note", out JsonElement note));
+        if (!cyclic)
+        {
+            Assert.Equal(JsonValueKind.Null, note.ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task StructuredOutput_DeepReferencePlanDoesNotOverflowTheCallStack()
+    {
+        AIJsonSchemaCreateOptions schemaOptions = new()
+        {
+            TransformSchemaNode = (_, node) =>
+            {
+                if (node is JsonObject obj && obj["properties"] is JsonObject properties && properties.ContainsKey("next"))
+                {
+                    JsonObject definitions = [];
+                    for (int i = 0; i < 600; i++)
+                    {
+                        definitions[$"r{i}"] = new JsonObject
+                        {
+                            ["type"] = new JsonArray("object", "null"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["note"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
+                                ["next"] = new JsonObject { ["$ref"] = $"#/$defs/r{i + 1}" },
+                            },
+                            ["required"] = new JsonArray("note", "next"),
+                        };
+                    }
+
+                    definitions["r600"] = new JsonObject
+                    {
+                        ["type"] = new JsonArray("object", "null"),
+                        ["properties"] = new JsonObject
+                        {
+                            ["note"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
+                        },
+                        ["required"] = new JsonArray("note"),
+                    };
+                    obj["$defs"] = definitions;
+                    properties["next"] = new JsonObject { ["$ref"] = "#/$defs/r0" };
+                }
+
+                return node;
+            },
+        };
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.MaxDepth = 4096;
+        TaskCompletionSource<McpServerTool> created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread thread = new(() =>
+        {
+            try
+            {
+                created.SetResult(McpServerTool.Create(
+                    () => new ScopedDeepRecursive { Note = null, Next = null },
+                    new() { UseStructuredContent = true, SerializerOptions = options, SchemaCreateOptions = schemaOptions }));
+            }
+            catch (Exception exception)
+            {
+                created.SetException(exception);
+            }
+        }, 256 * 1024)
+        { IsBackground = true };
+        thread.Start();
+
+        McpServerTool tool = await created.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("next").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StructuredOutput_EmbeddedLocalReferenceUsesItsResourceScope(bool allowsNull)
+    {
+        AIJsonSchemaCreateOptions schemaOptions = new()
+        {
+            TransformSchemaNode = (_, node) =>
+            {
+                if (node is JsonObject obj && obj["properties"] is JsonObject properties)
+                {
+                    if (properties.ContainsKey("note"))
+                    {
+                        obj["$id"] = allowsNull ? "https://example.test/inner-nullable" : "https://example.test/inner-nonnullable";
+                        obj["$defs"] = JsonNode.Parse(allowsNull
+                            ? """{"x":{"type":["string","null"]}}"""
+                            : """{"x":{"type":"string"}}""");
+                        properties["note"] = JsonNode.Parse("""{"$ref":"#/$defs/x"}""");
+                    }
+                    else if (properties.ContainsKey("nested"))
+                    {
+                        obj["$defs"] = JsonNode.Parse(allowsNull
+                            ? """{"x":{"type":"string"}}"""
+                            : """{"x":{"type":["string","null"]}}""");
+                    }
+                }
+
+                return node;
+            },
+        };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedReferenceEnvelope(new ScopedReferenceOutput(null)),
+            new()
+            {
+                UseStructuredContent = true,
+                SerializerOptions = ScopedOutputSerializerOptions(),
+                SchemaCreateOptions = schemaOptions,
+            });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(allowsNull, result.StructuredContent.Value.GetProperty("nested").TryGetProperty("note", out _));
+    }
+
+    [Fact]
+    public async Task StructuredOutput_NullableTypeConverterIsNotTraversed()
+    {
+        JsonSerializerOptions options = ScopedOutputSerializerOptions();
+        options.Converters.Add(new ScopedNullableStructConverter());
+        AIJsonSchemaCreateOptions schemaOptions = new()
+        {
+            TransformSchemaNode = (_, node) =>
+            {
+                if (node is JsonObject obj && obj["properties"] is JsonObject properties && properties.ContainsKey("item"))
+                {
+                    properties["item"] = JsonNode.Parse(
+                        """{"type":["object","null"],"properties":{"note":{"type":["string","null"]}},"required":["note"]}""");
+                }
+
+                return node;
+            },
+        };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedNullableStructEnvelope(new ScopedNullableStruct { Note = "actual" }, null),
+            new()
+            {
+                UseStructuredContent = true,
+                SerializerOptions = options,
+                SchemaCreateOptions = schemaOptions,
+            });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal("custom", result.StructuredContent.Value.GetProperty("item").GetProperty("id").GetString());
+        Assert.False(result.StructuredContent.Value.GetProperty("item").TryGetProperty("note", out _));
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("marker").ValueKind);
+    }
+
+    [Fact]
+    public async Task StructuredOutput_CustomConverterDoesNotObserveNullOverrides()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedConverterEnvelope(new ScopedParcel { Id = "normal", Label = null }, new ScopedParcel { Id = "custom", Label = null }),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("normal").GetProperty("label").ValueKind);
+        Assert.Equal("omitted", result.StructuredContent.Value.GetProperty("custom").GetString());
+    }
+
+    [Fact]
+    public async Task StructuredOutput_OpaqueObjectDoesNotObserveNullOverrides()
+    {
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedOpaqueEnvelope(null, new ScopedOrder("42", null)),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions() });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        Assert.False(result.StructuredContent.Value.GetProperty("arbitrary").TryGetProperty("note", out _));
+    }
+
+    [Fact]
+    public async Task StructuredOutput_CustomShouldSerialize_IsNotOverridden()
+    {
+        DefaultJsonTypeInfoResolver resolver = new();
+        resolver.Modifiers.Add(typeInfo =>
+        {
+            if (typeInfo.Type == typeof(ScopedPredicate))
+            {
+                typeInfo.Properties.Single(p => p.Name == "note").ShouldSerialize = static (_, _) => false;
+            }
+        });
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions) { TypeInfoResolver = resolver };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedPredicate(null, null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("change").ValueKind);
+        Assert.False(result.StructuredContent.Value.TryGetProperty("note", out _));
+    }
+
+    private static JsonSerializerOptions ScopedOutputSerializerOptions() =>
+        new(McpJsonUtilities.DefaultOptions) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+
+    private sealed record ScopedOrder(string Id, string? Note, string? Optional = null);
+    private class ScopedBaseOrder
+    {
+        public required string Id { get; init; }
+        public required string? Note { get; init; }
+    }
+    private sealed class ScopedDerivedOrder : ScopedBaseOrder;
+    private sealed class ScopedOtherDerivedOrder : ScopedBaseOrder;
+    private class ScopedBaseEnvelope
+    {
+        public required ScopedParcel Normal { get; init; }
+    }
+    private sealed class ScopedDerivedEnvelope : ScopedBaseEnvelope
+    {
+        public required object Arbitrary { get; init; }
+
+        [JsonConverter(typeof(ScopedNestedConverter))]
+        public required ScopedParcel Custom { get; init; }
+    }
+    private sealed class ScopedDerivedScalarConverter : ScopedBaseEnvelope
+    {
+        [JsonConverter(typeof(ScopedReentrantStringConverter))]
+        public string Extra { get; init; } = "value";
+    }
+    private sealed class ScopedIgnoredOpaque(string id, string? note)
+    {
+        public string Id { get; } = id;
+        public string? Note { get; } = note;
+
+        [JsonIgnore]
+        public object? Arbitrary => null;
+    }
+    private sealed class ScopedExtensionEnvelope
+    {
+        public required ScopedParcel Normal { get; init; }
+
+        [JsonExtensionData]
+        public Dictionary<string, object?>? Additional { get; init; }
+    }
+    private sealed record ScopedEnumOrder(ScopedStatus? Status);
+    private enum ScopedStatus { Pending, Completed }
+    private sealed class ScopedReadOnlyOrder(string? note)
+    {
+        public string? Note { get; } = note;
+    }
+    private sealed class ScopedReadOnlyCollection(List<string>? items)
+    {
+        public List<string>? Items { get; } = items;
+    }
+    private sealed record ScopedConverterEnvelope(ScopedParcel Normal, [property: JsonConverter(typeof(ScopedNestedConverter))] ScopedParcel Custom);
+    private sealed record ScopedOpaqueEnvelope(string? Note, object Arbitrary);
+    private sealed record ScopedWithEmpty(string Id, string? Note, ScopedEmpty Extra);
+    private sealed class ScopedEmpty;
+    private sealed record ScopedRecursive(string Id, string? Note, ScopedRecursive? Next);
+    private sealed record ScopedPredicate(string? Note, string? Change);
+    private sealed record ScopedEnvelope(ScopedParcel Parcel);
+    private sealed record ScopedMultipleNested(string? Note, ScopedParcel First, ScopedParcel Second);
+    private sealed class ScopedDuplicateExtension
+    {
+        public required string Id { get; init; }
+        public required string? Note { get; init; }
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement> Additional { get; init; } = [];
+    }
+    private sealed record ScopedDeepOutput(string? Note, object Deep);
+    private sealed record ScopedBooleanSchemaOutput(object? Arbitrary, JsonElement? Element, JsonNode? Node);
+    private sealed class ScopedWideOutput
+    {
+        public ScopedWideChild? Child { get; set; }
+    }
+    private sealed class ScopedWideChild
+    {
+        public required string? Note { get; set; }
+    }
+    private sealed record ScopedReferenceOutput(string? Note);
+    private sealed record ScopedReferenceEnvelope(ScopedReferenceOutput Nested);
+    private sealed record ScopedNullableStructEnvelope(ScopedNullableStruct? Item, string? Marker);
+    private struct ScopedNullableStruct
+    {
+        public string? Note { get; init; }
+    }
+    private sealed class ScopedDeepRecursive
+    {
+        public required string? Note { get; init; }
+        public required ScopedDeepRecursive? Next { get; init; }
+    }
+    private sealed class ScopedReadOnlyCollectionField(List<string>? items)
+    {
+        public readonly List<string>? Items = items;
+    }
+    private sealed class ScopedCounting
+    {
+        [JsonIgnore]
+        public int Reads { get; private set; }
+
+        public required string? Note
+        {
+            get { Reads++; return null; }
+            init { }
+        }
+    }
+    private sealed class ScopedParcel
+    {
+        public required string Id { get; init; }
+        public required string? Label { get; init; }
+    }
+    private sealed class ScopedOverrides
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public required string? Ignore { get; init; }
+
+        [JsonConverter(typeof(ScopedNullConverter))]
+        public required string? Converted { get; init; }
+
+        public required string? Change { get; init; }
+    }
+    private sealed class ScopedNullConverter : JsonConverter<string?>
+    {
+        public override bool HandleNull => true;
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options) => writer.WriteStringValue(value ?? "converted");
+    }
+    private sealed class ScopedObjectConverter : JsonConverter<object>
+    {
+        public override object? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", "custom");
+            writer.WriteEndObject();
+        }
+    }
+    private sealed class ScopedNullableStructConverter : JsonConverter<ScopedNullableStruct?>
+    {
+        public override ScopedNullableStruct? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, ScopedNullableStruct? value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", "custom");
+            writer.WriteEndObject();
+        }
+    }
+    private sealed class ScopedNestedConverter : JsonConverter<ScopedParcel>
+    {
+        public override ScopedParcel? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, ScopedParcel value, JsonSerializerOptions options)
+        {
+            JsonElement nested = JsonSerializer.SerializeToElement(value, options);
+            writer.WriteStringValue(nested.TryGetProperty("label", out _) ? "present" : "omitted");
+        }
+    }
+    private sealed class ScopedReentrantStringConverter : JsonConverter<string>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+        {
+            JsonElement nested = JsonSerializer.SerializeToElement(
+                new ScopedParcel { Id = "converter", Label = null }, options);
+            writer.WriteStringValue(nested.TryGetProperty("label", out _) ? "present" : "omitted");
+        }
+    }
+    private sealed class ScopedStrictResolver : IJsonTypeInfoResolver
+    {
+        private readonly DefaultJsonTypeInfoResolver _inner = new();
+
+        public JsonTypeInfo? GetTypeInfo(Type type, JsonSerializerOptions options)
+        {
+            if (!ReferenceEquals(options.TypeInfoResolver, this))
+            {
+                throw new InvalidOperationException("The configured resolver was replaced.");
+            }
+
+            return _inner.GetTypeInfo(type, options);
+        }
+    }
+    private sealed class ScopedStrictDefaultResolver : DefaultJsonTypeInfoResolver
+    {
+        public override JsonTypeInfo GetTypeInfo(Type type, JsonSerializerOptions options)
+        {
+            if (type == typeof(ScopedOrder) && !ReferenceEquals(options.TypeInfoResolver, this))
+            {
+                throw new InvalidOperationException("The configured resolver was replaced.");
+            }
+
+            return base.GetTypeInfo(type, options);
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(StructuredOutput_ReturnsExpectedSchema_Inputs))]
     public async Task StructuredOutput_Enabled_ReturnsExpectedSchema<T>(T value)
     {
@@ -514,97 +1826,6 @@ public partial class McpServerToolTests
         Assert.NotNull(tool.ProtocolTool.OutputSchema);
         Assert.NotNull(result.StructuredContent);
         AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema.Value, result.StructuredContent);
-    }
-
-    [Theory]
-    [InlineData(null, Sep2106ProtocolVersion)]
-    [InlineData("note", Sep2106ProtocolVersion)]
-    [InlineData(null, LegacyProtocolVersion)]
-    [InlineData("note", LegacyProtocolVersion)]
-    public async Task StructuredOutput_Enabled_RequiredNullableRecordProperty_MatchesGeneratedSchema(string? note, string protocolVersion)
-    {
-        JsonSerializerOptions options = CreateStructuredOutputSerializerOptions();
-        McpServerTool tool = McpServerTool.Create(
-            () => new RequiredNullableOutput("42", note),
-            new() { Name = "tool", UseStructuredContent = true, SerializerOptions = options });
-
-        var result = await tool.InvokeAsync(CreateRequestContextWithProtocolVersion(protocolVersion), TestContext.Current.CancellationToken);
-
-        Assert.NotNull(tool.ProtocolTool.OutputSchema);
-        Assert.NotNull(result.StructuredContent);
-        Assert.Equal(note is null ? JsonValueKind.Null : JsonValueKind.String, result.StructuredContent.Value.GetProperty("note").ValueKind);
-        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema.Value, result.StructuredContent);
-    }
-
-    [Fact]
-    public async Task StructuredOutput_Enabled_RequiredNullableNestedProperty_MatchesGeneratedSchema()
-    {
-        JsonSerializerOptions options = CreateStructuredOutputSerializerOptions();
-        McpServerTool tool = McpServerTool.Create(
-            () => new NestedRequiredNullableOutput("42", new RequiredNullableOutput("nested", null)),
-            new() { Name = "tool", UseStructuredContent = true, SerializerOptions = options });
-
-        var result = await tool.InvokeAsync(CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
-
-        Assert.NotNull(tool.ProtocolTool.OutputSchema);
-        Assert.NotNull(result.StructuredContent);
-        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("child").GetProperty("note").ValueKind);
-        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema.Value, result.StructuredContent);
-    }
-
-    [Fact]
-    public async Task StructuredOutput_Enabled_RequiredNullableClassProperty_MatchesGeneratedSchema()
-    {
-        JsonSerializerOptions options = CreateStructuredOutputSerializerOptions();
-        McpServerTool tool = McpServerTool.Create(
-            () => new RequiredNullableClassOutput { Id = "42", Note = null },
-            new() { Name = "tool", UseStructuredContent = true, SerializerOptions = options });
-
-        var result = await tool.InvokeAsync(CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
-
-        Assert.NotNull(tool.ProtocolTool.OutputSchema);
-        Assert.NotNull(result.StructuredContent);
-        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
-        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema.Value, result.StructuredContent);
-    }
-
-    [Fact]
-    public async Task StructuredOutput_Enabled_OptionalNullableProperty_RemainsOmitted()
-    {
-        JsonSerializerOptions options = CreateStructuredOutputSerializerOptions();
-        McpServerTool tool = McpServerTool.Create(
-            () => new OptionalNullableOutput("42"),
-            new() { Name = "tool", UseStructuredContent = true, SerializerOptions = options });
-
-        var result = await tool.InvokeAsync(CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
-
-        Assert.NotNull(tool.ProtocolTool.OutputSchema);
-        Assert.NotNull(result.StructuredContent);
-        Assert.False(result.StructuredContent.Value.TryGetProperty("note", out _));
-        Assert.DoesNotContain(
-            tool.ProtocolTool.OutputSchema.Value.GetProperty("required").EnumerateArray(),
-            property => property.GetString() is "note");
-    }
-
-    [Fact]
-    public async Task StructuredOutput_Enabled_ExplicitSchema_PreservesOptionalNullOmission()
-    {
-        JsonSerializerOptions options = CreateStructuredOutputSerializerOptions();
-        JsonElement outputSchema = JsonDocument.Parse("""{"type":"object","properties":{"id":{"type":"string"},"note":{"type":"string"}},"required":["id"]}""").RootElement;
-        McpServerTool tool = McpServerTool.Create(
-            () => new RequiredNullableOutput("42", null),
-            new()
-            {
-                Name = "tool",
-                UseStructuredContent = true,
-                OutputSchema = outputSchema,
-                SerializerOptions = options,
-            });
-
-        var result = await tool.InvokeAsync(CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
-
-        Assert.NotNull(result.StructuredContent);
-        Assert.False(result.StructuredContent.Value.TryGetProperty("note", out _));
     }
 
     [Fact]
@@ -1217,26 +2438,6 @@ public partial class McpServerToolTests
 
     record Person(string Name, int Age);
 
-    private sealed record RequiredNullableOutput(string Id, string? Note);
-
-    private sealed class RequiredNullableClassOutput
-    {
-        public required string Id { get; init; }
-
-        public required string? Note { get; init; }
-    }
-
-    private sealed record NestedRequiredNullableOutput(string Id, RequiredNullableOutput Child);
-
-    private sealed record OptionalNullableOutput(string Id, string? Note = null);
-
-    private static JsonSerializerOptions CreateStructuredOutputSerializerOptions() => new(McpJsonUtilities.DefaultOptions)
-    {
-        TypeInfoResolver = JsonTypeInfoResolver.Combine(
-            McpJsonUtilities.DefaultOptions.TypeInfoResolver,
-            new DefaultJsonTypeInfoResolver()),
-    };
-
     private static JsonSerializerOptions CreateSerializerOptionsWithPerson()
     {
         JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions);
@@ -1419,6 +2620,9 @@ public partial class McpServerToolTests
     [JsonSerializable(typeof(DateTimeOffset?))]
     [JsonSerializable(typeof(Person))]
     [JsonSerializable(typeof(WeatherRequest))]
+    [JsonSerializable(typeof(ScopedOrder))]
+    [JsonSerializable(typeof(ScopedRecursive))]
+    [JsonSerializable(typeof(ScopedOverrides))]
     partial class JsonContext2 : JsonSerializerContext;
 
     // ===== x-mcp-header tests =====
