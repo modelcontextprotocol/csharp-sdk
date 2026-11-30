@@ -47,7 +47,6 @@ internal sealed class StreamableHttpHandler(
     /// </summary>
     private static readonly string[] s_sessionSupportingProtocolVersions = McpProtocolVersions.InitializeHandshakeProtocolVersions;
 
-    private static readonly JsonTypeInfo<JsonElement> s_jsonElementTypeInfo = GetRequiredJsonTypeInfo<JsonElement>();
     private static readonly JsonTypeInfo<JsonRpcMessage> s_messageTypeInfo = GetRequiredJsonTypeInfo<JsonRpcMessage>();
     private static readonly JsonTypeInfo<JsonRpcError> s_errorTypeInfo = GetRequiredJsonTypeInfo<JsonRpcError>();
 
@@ -81,10 +80,37 @@ internal sealed class StreamableHttpHandler(
             return;
         }
 
-        JsonElement body;
+        if (!context.Request.HasJsonContentType())
+        {
+            throw new InvalidOperationException(
+                $"Unable to read the request as JSON because the request content type '{context.Request.ContentType}' is not a known JSON content type.");
+        }
+
+        JsonRpcMessage? message;
         try
         {
-            body = await context.Request.ReadFromJsonAsync(s_jsonElementTypeInfo, context.RequestAborted);
+            var documentOptions = new JsonDocumentOptions
+            {
+                AllowTrailingCommas = s_messageTypeInfo.Options.AllowTrailingCommas,
+                CommentHandling = s_messageTypeInfo.Options.ReadCommentHandling,
+                MaxDepth = s_messageTypeInfo.Options.MaxDepth,
+            };
+
+            using var document = await JsonDocument.ParseAsync(context.Request.Body, documentOptions, context.RequestAborted);
+            try
+            {
+                message = document.RootElement.Deserialize(s_messageTypeInfo);
+            }
+            catch (JsonException ex)
+            {
+                // The POST body was valid JSON, but not a valid JSON-RPC message (for example, missing
+                // the jsonrpc version or a request whose id was explicitly null, which MCP forbids).
+                // Per JSON-RPC 2.0 §5.1, invalid request objects map to -32600 (Invalid Request) with a null id.
+                await WriteJsonRpcErrorAsync(context,
+                    $"Bad Request: The POST body did not contain a valid JSON-RPC message: {ex.Message}",
+                    StatusCodes.Status400BadRequest, (int)McpErrorCode.InvalidRequest);
+                return;
+            }
         }
         catch (JsonException ex)
         {
@@ -93,22 +119,6 @@ internal sealed class StreamableHttpHandler(
             await WriteJsonRpcErrorAsync(context,
                 $"Bad Request: The POST body did not contain a valid JSON-RPC message: {ex.Message}",
                 StatusCodes.Status400BadRequest, (int)McpErrorCode.ParseError);
-            return;
-        }
-
-        JsonRpcMessage? message;
-        try
-        {
-            message = body.Deserialize(s_messageTypeInfo);
-        }
-        catch (JsonException ex)
-        {
-            // The POST body was valid JSON, but not a valid JSON-RPC message (for example, missing
-            // the jsonrpc version or a request whose id was explicitly null, which MCP forbids).
-            // Per JSON-RPC 2.0 §5.1, invalid request objects map to -32600 (Invalid Request) with a null id.
-            await WriteJsonRpcErrorAsync(context,
-                $"Bad Request: The POST body did not contain a valid JSON-RPC message: {ex.Message}",
-                StatusCodes.Status400BadRequest, (int)McpErrorCode.InvalidRequest);
             return;
         }
 

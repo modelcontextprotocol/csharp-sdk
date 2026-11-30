@@ -351,12 +351,11 @@ public class StreamableHttpServerConformanceTests(ITestOutputHelper outputHelper
     private static async Task<string> GetJsonRpcMessageParseErrorAsync(string body)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(body));
-        var exception = await Assert.ThrowsAsync<JsonException>(async () =>
+        var exception = await Assert.ThrowsAnyAsync<JsonException>(async () =>
         {
-            await JsonSerializer.DeserializeAsync(
+            using var _ = await JsonDocument.ParseAsync(
                 stream,
-                McpJsonUtilities.DefaultOptions.GetTypeInfo<JsonRpcMessage>(),
-                TestContext.Current.CancellationToken);
+                cancellationToken: TestContext.Current.CancellationToken);
         });
 
         return exception.Message;
