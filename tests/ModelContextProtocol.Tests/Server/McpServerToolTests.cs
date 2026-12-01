@@ -1351,6 +1351,35 @@ public partial class McpServerToolTests
         Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("child").GetProperty("note").ValueKind);
     }
 
+    [Fact]
+    public async Task StructuredOutput_EncodedLocalReferenceSeparatorPreservesRequiredNull()
+    {
+        AIJsonSchemaCreateOptions schemaOptions = new()
+        {
+            TransformSchemaNode = (_, node) =>
+            {
+                if (node is JsonObject obj &&
+                    obj["properties"] is JsonObject properties &&
+                    properties.ContainsKey("note"))
+                {
+                    properties["note"] = JsonNode.Parse("""{"$ref":"#%2F$defs%2Fvalue"}""");
+                    obj["$defs"] = JsonNode.Parse("""{"value":{"type":["string","null"]}}""");
+                }
+
+                return node;
+            },
+        };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedReferenceOutput(null),
+            new() { UseStructuredContent = true, SerializerOptions = ScopedOutputSerializerOptions(), SchemaCreateOptions = schemaOptions });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

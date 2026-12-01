@@ -572,12 +572,17 @@ internal sealed class RequiredNullOutputSerializer
     private static bool TryResolveReference(JsonElement root, string? reference, out JsonElement resolved)
     {
         resolved = root;
+        if (reference is null)
+        {
+            return false;
+        }
+
         if (reference is "" or "#")
         {
             return true;
         }
 
-        if (reference is null || !reference.StartsWith("#/", StringComparison.Ordinal))
+        if (!reference.StartsWith("#", StringComparison.Ordinal))
         {
             return false;
         }
@@ -585,14 +590,24 @@ internal sealed class RequiredNullOutputSerializer
         string pointer;
         try
         {
-            pointer = Uri.UnescapeDataString(reference.Substring(2));
+            pointer = Uri.UnescapeDataString(reference.Substring(1));
         }
         catch (UriFormatException)
         {
             return false;
         }
 
-        foreach (string part in pointer.Split('/'))
+        if (pointer.Length == 0)
+        {
+            return true;
+        }
+
+        if (!pointer.StartsWith("/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (string part in pointer.Substring(1).Split('/'))
         {
             string name = part.Replace("~1", "/").Replace("~0", "~");
             if (resolved.ValueKind != JsonValueKind.Object || !resolved.TryGetProperty(name, out resolved))
