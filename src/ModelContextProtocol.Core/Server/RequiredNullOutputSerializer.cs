@@ -456,8 +456,14 @@ internal sealed class RequiredNullOutputSerializer
         bool ignoreReadOnly = false;
         if (property.Set is null)
         {
-            bool isField = property.AttributeProvider is FieldInfo;
-            if (isField ? options.IgnoreReadOnlyFields : options.IgnoreReadOnlyProperties)
+            bool ignoreReadOnlyMember = property.AttributeProvider switch
+            {
+                FieldInfo => options.IgnoreReadOnlyFields,
+                PropertyInfo => options.IgnoreReadOnlyProperties,
+                // Custom or source-generated metadata may not identify the member.
+                _ => options.IgnoreReadOnlyFields || options.IgnoreReadOnlyProperties,
+            };
+            if (ignoreReadOnlyMember)
             {
                 JsonTypeInfoKind propertyKind = options.GetTypeInfo(property.PropertyType).Kind;
                 ignoreReadOnly = propertyKind is not (JsonTypeInfoKind.Enumerable or JsonTypeInfoKind.Dictionary);

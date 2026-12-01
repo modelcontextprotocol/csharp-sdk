@@ -1005,6 +1005,77 @@ public partial class McpServerToolTests
         Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
     }
 
+    [Theory]
+    [InlineData("present", true, false, false)]
+    [InlineData(null, true, false, false)]
+    [InlineData(null, false, false, true)]
+    [InlineData("present", false, true, true)]
+    [InlineData(null, false, true, false)]
+    public async Task StructuredOutput_SourceGeneratedReadOnlyFieldWithoutMemberInfo_IsConservative(
+        string? note, bool ignoreFields, bool ignoreProperties, bool expectedProperty)
+    {
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions)
+        {
+            TypeInfoResolver = ScopedReadOnlyFieldsContext.Default.WithAddedModifier(static typeInfo =>
+            {
+                if (typeInfo.Type == typeof(ScopedReadOnlyScalarField))
+                {
+                    typeInfo.Properties.Single(p => p.Name == "note").AttributeProvider = null;
+                }
+            }),
+            IncludeFields = true,
+            IgnoreReadOnlyFields = ignoreFields,
+            IgnoreReadOnlyProperties = ignoreProperties,
+        };
+        ScopedReadOnlyScalarField value = new(note);
+        McpServerTool tool = McpServerTool.Create(
+            () => value,
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        JsonElement ordinary = JsonSerializer.SerializeToElement(value, options.GetTypeInfo(typeof(ScopedReadOnlyScalarField)));
+        Assert.Equal(!ignoreFields && note is not null, ordinary.TryGetProperty("note", out _));
+        Assert.Null(options.GetTypeInfo(typeof(ScopedReadOnlyScalarField)).Properties.Single(p => p.Name == "note").AttributeProvider);
+        Assert.Contains(tool.ProtocolTool.OutputSchema!.Value.GetProperty("required").EnumerateArray(),
+            static item => item.ValueEquals("note"));
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(expectedProperty, result.StructuredContent.Value.TryGetProperty("note", out JsonElement actual));
+        if (expectedProperty)
+        {
+            Assert.Equal(note is null ? JsonValueKind.Null : JsonValueKind.String, actual.ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task StructuredOutput_SourceGeneratedReadOnlyCollectionWithoutMemberInfo_PreservesRequiredNull()
+    {
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions)
+        {
+            TypeInfoResolver = ScopedReadOnlyFieldsContext.Default.WithAddedModifier(static typeInfo =>
+            {
+                if (typeInfo.Type == typeof(ScopedReadOnlyCollectionField))
+                {
+                    typeInfo.Properties.Single(p => p.Name == "items").AttributeProvider = null;
+                }
+            }),
+            IncludeFields = true,
+            IgnoreReadOnlyFields = true,
+            IgnoreReadOnlyProperties = true,
+        };
+        McpServerTool tool = McpServerTool.Create(
+            () => new ScopedReadOnlyCollectionField(null),
+            new() { UseStructuredContent = true, SerializerOptions = options });
+
+        CallToolResult result = await tool.InvokeAsync(
+            CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("items").ValueKind);
+    }
+
     [Fact]
     public async Task StructuredOutput_IgnoreReadOnlyFields_PreservesRequiredNullCollection()
     {
@@ -1734,6 +1805,10 @@ public partial class McpServerToolTests
     private sealed class ScopedReadOnlyCollectionField(List<string>? items)
     {
         public readonly List<string>? Items = items;
+    }
+    private sealed class ScopedReadOnlyScalarField(string? note)
+    {
+        public readonly string? Note = note;
     }
     private sealed class ScopedCounting
     {
@@ -2660,6 +2735,11 @@ public partial class McpServerToolTests
     [JsonSerializable(typeof(ScopedRecursive))]
     [JsonSerializable(typeof(ScopedOverrides))]
     partial class JsonContext2 : JsonSerializerContext;
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, IncludeFields = true)]
+    [JsonSerializable(typeof(ScopedReadOnlyScalarField))]
+    [JsonSerializable(typeof(ScopedReadOnlyCollectionField))]
+    partial class ScopedReadOnlyFieldsContext : JsonSerializerContext;
 
     // ===== x-mcp-header tests =====
 
