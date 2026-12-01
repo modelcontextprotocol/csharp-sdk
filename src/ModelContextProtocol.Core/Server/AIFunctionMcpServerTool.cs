@@ -393,7 +393,9 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             return callToolResult;
         }
 
-        JsonElement? structuredContent = CreateStructuredResponse(result, request.Server.NegotiatedProtocolVersion);
+        bool restoreRequiredNulls = request.MatchedPrimitive is null || ReferenceEquals(request.MatchedPrimitive, this);
+        JsonElement? structuredContent = CreateStructuredResponse(
+            result, request.Server.NegotiatedProtocolVersion, restoreRequiredNulls);
         return result switch
         {
             AIContent aiContent => new()
@@ -836,7 +838,8 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
         }
     }
 
-    private JsonElement? CreateStructuredResponse(object? aiFunctionResult, string? negotiatedProtocolVersion)
+    private JsonElement? CreateStructuredResponse(
+        object? aiFunctionResult, string? negotiatedProtocolVersion, bool restoreRequiredNulls)
     {
         if (ProtocolTool.OutputSchema is null)
         {
@@ -849,7 +852,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             JsonElement jsonElement => jsonElement,
             JsonNode node => JsonSerializer.SerializeToElement(node, McpJsonUtilities.JsonContext.Default.JsonNode),
             null => null,
-            _ => SerializeStructuredOutput(aiFunctionResult),
+            _ => SerializeStructuredOutput(aiFunctionResult, restoreRequiredNulls),
         };
 
         // Pre-SEP-2106 clients expect the {"result": <value>} envelope for non-object
@@ -870,11 +873,11 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
         return elementResult;
     }
 
-    private JsonElement SerializeStructuredOutput(object value)
+    private JsonElement SerializeStructuredOutput(object value, bool restoreRequiredNulls)
     {
         JsonTypeInfo objectTypeInfo = AIFunction.JsonSerializerOptions.GetTypeInfo(typeof(object));
         JsonElement result = JsonSerializer.SerializeToElement(value, objectTypeInfo);
-        return objectTypeInfo.Converter.GetType().Assembly == typeof(JsonSerializer).Assembly
+        return restoreRequiredNulls && objectTypeInfo.Converter.GetType().Assembly == typeof(JsonSerializer).Assembly
             ? GetStructuredOutputSerializer(value)?.Apply(result) ?? result
             : result;
     }

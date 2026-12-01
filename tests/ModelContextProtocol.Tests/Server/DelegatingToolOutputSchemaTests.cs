@@ -14,6 +14,33 @@ namespace ModelContextProtocol.Tests.Server;
 
 public partial class DelegatingToolOutputSchemaTests
 {
+    [Fact]
+    public async Task ListTools_DelegatingSchemaOverride_DoesNotRecoverAgainstInnerSchema()
+    {
+        JsonSerializerOptions serializerOptions = new(McpJsonUtilities.DefaultOptions)
+        {
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        };
+        McpServerTool inner = McpServerTool.Create(
+            () => new DelegatingNullableOutput("42", null),
+            new() { Name = "optional_note", UseStructuredContent = true, SerializerOptions = serializerOptions });
+        JsonElement outerSchema = ParseJson(
+            """{"type":"object","properties":{"id":{"type":"string"},"note":{"type":"string"}},"required":["id"]}""");
+        JsonSchema validator = JsonSchema.FromText(outerSchema.GetRawText());
+        McpServerTool tool = new SchemaOverrideTool(inner, outerSchema);
+
+        await WithClientAsync(tool, "2026-07-28", async client =>
+        {
+            var result = await client.CallToolAsync("optional_note", cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.NotNull(result.StructuredContent);
+            Assert.False(result.StructuredContent.Value.TryGetProperty("note", out _));
+            Assert.True(validator.Evaluate(result.StructuredContent.Value).IsValid);
+        });
+    }
+
+    private sealed record DelegatingNullableOutput(string Id, string? Note);
+
     [Theory]
     [InlineData("2025-06-18", 1, false)]
     [InlineData("2025-06-18", 2, false)]
