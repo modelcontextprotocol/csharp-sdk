@@ -18,7 +18,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace ModelContextProtocol.AspNetCore;
 
-internal sealed class StreamableHttpHandler(
+internal sealed partial class StreamableHttpHandler(
     IOptions<McpServerOptions> mcpServerOptionsSnapshot,
     IOptionsFactory<McpServerOptions> mcpServerOptionsFactory,
     IOptions<HttpServerTransportOptions> httpServerTransportOptions,
@@ -27,6 +27,8 @@ internal sealed class StreamableHttpHandler(
     IServiceProvider applicationServices,
     ILoggerFactory loggerFactory)
 {
+    private readonly ILogger _logger = loggerFactory.CreateLogger<StreamableHttpHandler>();
+
     private const string McpSessionIdHeaderName = McpHttpHeaders.SessionId;
     private const string McpProtocolVersionHeaderName = McpHttpHeaders.ProtocolVersion;
     private const string LastEventIdHeaderName = McpHttpHeaders.LastEventId;
@@ -131,10 +133,13 @@ internal sealed class StreamableHttpHandler(
         }
         catch (InvalidOperationException ex)
         {
+            // Server-side code that runs during validation can throw this exception type too, so the cause
+            // is logged and the client gets a fixed message that reveals nothing about the server.
+            LogRequestValueCouldNotBeRead(ex);
             requestValidationError = new()
             {
                 Code = (int)McpErrorCode.InvalidRequest,
-                Message = $"Bad Request: The request contains a value that could not be read: {ex.Message}",
+                Message = "Bad Request: The request contains a value that could not be read.",
             };
         }
 
@@ -1517,4 +1522,7 @@ internal sealed class StreamableHttpHandler(
 
     private static bool MatchesTextEventStreamMediaType(MediaTypeHeaderValue acceptHeaderValue)
         => acceptHeaderValue.MatchesMediaType("text/event-stream");
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Rejected a POST request with 400 Bad Request because a value in the request could not be read.")]
+    private partial void LogRequestValueCouldNotBeRead(Exception exception);
 }

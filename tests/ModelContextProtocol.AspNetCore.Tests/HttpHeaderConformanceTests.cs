@@ -609,7 +609,9 @@ public class HttpHeaderConformanceTests(ITestOutputHelper outputHelper) : Kestre
         request.Headers.Add("Mcp-Param-EmptyVal", "");
 
         using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
-        await AssertJsonRpcErrorAsync(response, McpErrorCode.InvalidRequest, expectedId: 2);
+        // The message is fixed: it must not repeat the exception text, which can describe server internals.
+        await AssertJsonRpcErrorAsync(response, McpErrorCode.InvalidRequest, expectedId: 2,
+            expectedMessage: "Bad Request: The request contains a value that could not be read.");
     }
 
     [Fact]
@@ -662,6 +664,36 @@ public class HttpHeaderConformanceTests(ITestOutputHelper outputHelper) : Kestre
         request.Content = JsonContentWithInvalidUtf8(
             "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28",
             "\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"TestClient\",\"version\":\"1.0\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}}");
+
+        using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var rpcResponse = await ReadSseJsonRpcMessageAsync(response);
+        Assert.Null(rpcResponse["error"]);
+        Assert.NotNull(rpcResponse["result"]?["tools"]);
+        Assert.Equal(2, rpcResponse["id"]!.GetValue<long>());
+    }
+
+    [Theory]
+    [InlineData("params")]
+    [InlineData("_meta")]
+    public async Task Server_TreatsInvalidUtf8PropertyNameAsMissingMetadata_WithoutProtocolVersionHeader(string location)
+    {
+        await StartAsync();
+
+        // Without the MCP-Protocol-Version header the core server looks up _meta in params and the protocol
+        // version in _meta. One property name that is "x" followed by a 0xFF byte makes every lookup in
+        // that object fail, so the metadata is treated as missing instead of failing with an internal error.
+        const string MetaEntries = "\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"TestClient\",\"version\":\"1.0\"},\"io.modelcontextprotocol/clientCapabilities\":{}";
+        const string Start = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{";
+        (string before, string after) = location switch
+        {
+            "params" => ($"{Start}\"_meta\":{{{MetaEntries}}},\"x", "\":1}}"),
+            "_meta" => ($"{Start}\"_meta\":{{{MetaEntries},\"x", "\":1}}}"),
+            _ => throw new ArgumentOutOfRangeException(nameof(location)),
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "");
+        request.Content = JsonContentWithInvalidUtf8(before, after);
 
         using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -827,12 +859,16 @@ public class HttpHeaderConformanceTests(ITestOutputHelper outputHelper) : Kestre
     /// <summary>
     /// Asserts a 400 response whose JSON-RPC error has the expected code and echoes the request id.
     /// </summary>
-    private static async Task AssertJsonRpcErrorAsync(HttpResponseMessage response, McpErrorCode expectedCode, long expectedId)
+    private static async Task AssertJsonRpcErrorAsync(HttpResponseMessage response, McpErrorCode expectedCode, long expectedId, string? expectedMessage = null)
     {
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var json = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
         Assert.Equal((int)expectedCode, json["error"]!["code"]!.GetValue<int>());
         Assert.Equal(expectedId, json["id"]!.GetValue<long>());
+        if (expectedMessage is not null)
+        {
+            Assert.Equal(expectedMessage, json["error"]!["message"]!.GetValue<string>());
+        }
     }
 
     /// <summary>

@@ -230,9 +230,9 @@ internal sealed partial class McpServerImpl : McpServer
             return;
         }
 
-        JsonObject? meta = request.Params is JsonObject paramsObj ? paramsObj["_meta"] as JsonObject : null;
         // An unreadable value cannot select a protocol; only the modern path requires a usable version.
-        string? metadataProtocolVersion = ReadMetadataProtocolVersion(meta, out bool metadataProtocolVersionUnreadable);
+        string? metadataProtocolVersion = ReadMetadataProtocolVersion(
+            request, out JsonObject? meta, out bool metadataProtocolVersionUnreadable);
 
         if (transportProtocolVersion is not null &&
             metadataProtocolVersion is not null &&
@@ -307,22 +307,26 @@ internal sealed partial class McpServerImpl : McpServer
     }
 
     /// <summary>
-    /// Reads the protocol version from the request's <c>_meta</c> without throwing. Returns <see langword="null"/>
-    /// when it is absent or cannot be read, and sets <paramref name="unreadable"/> when it is present but not a
-    /// readable string. System.Text.Json throws <see cref="InvalidOperationException"/> when it converts a string
-    /// that is not valid UTF-8, and when a lookup meets a property name of the object that is not valid UTF-8.
+    /// Reads the request's <c>_meta</c> object and its protocol version without throwing. Returns
+    /// <see langword="null"/> when the version is absent or cannot be read, and sets <paramref name="unreadable"/>
+    /// when it cannot be read: the value is not a readable string, or <c>params</c> or <c>_meta</c> has a property
+    /// name that is not valid UTF-8. System.Text.Json throws <see cref="InvalidOperationException"/> when it
+    /// converts a string that is not valid UTF-8, and the first lookup in an object converts all of that object's
+    /// property names, so the <c>_meta</c> lookup in <c>params</c> must be inside the same try block.
     /// </summary>
-    private static string? ReadMetadataProtocolVersion(JsonObject? meta, out bool unreadable)
+    private static string? ReadMetadataProtocolVersion(JsonRpcRequest request, out JsonObject? meta, out bool unreadable)
     {
+        meta = null;
         unreadable = false;
-        if (meta is null)
+        if (request.Params is not JsonObject paramsObj)
         {
             return null;
         }
 
         try
         {
-            if (!meta.TryGetPropertyValue(MetaKeys.ProtocolVersion, out JsonNode? node))
+            meta = paramsObj["_meta"] as JsonObject;
+            if (meta is null || !meta.TryGetPropertyValue(MetaKeys.ProtocolVersion, out JsonNode? node))
             {
                 return null;
             }
@@ -334,7 +338,7 @@ internal sealed partial class McpServerImpl : McpServer
         }
         catch (InvalidOperationException)
         {
-            // Not valid UTF-8 in the value or in a property name of _meta: handled below as unreadable.
+            // Not valid UTF-8 in the value, or in a property name of params or _meta: handled below as unreadable.
         }
 
         unreadable = true;
