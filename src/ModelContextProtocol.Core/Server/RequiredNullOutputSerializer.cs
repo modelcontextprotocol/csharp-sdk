@@ -566,6 +566,11 @@ internal sealed class RequiredNullOutputSerializer
     private static bool TryResolveReference(JsonElement root, string? reference, out JsonElement resolved)
     {
         resolved = root;
+        if (reference is "" or "#")
+        {
+            return true;
+        }
+
         if (reference is null || !reference.StartsWith("#/", StringComparison.Ordinal))
         {
             return false;
