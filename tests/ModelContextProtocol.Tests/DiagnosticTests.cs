@@ -173,6 +173,53 @@ public class DiagnosticTests
     }
 
     [Fact]
+    public async Task Session_ErrorStatusDescription_DoesNotContainToolContentOrExceptionMessage()
+    {
+        var activities = new List<Activity>();
+
+        using (var tracerProvider = OpenTelemetry.Sdk.CreateTracerProviderBuilder()
+            .AddSource("Experimental.ModelContextProtocol")
+            .AddInMemoryExporter(activities)
+            .Build())
+        {
+            await RunConnected(async (client, server) =>
+            {
+                var result = await client.CallToolAsync("ReturnErrorResult", cancellationToken: TestContext.Current.CancellationToken);
+                Assert.True(result.IsError);
+                await Assert.ThrowsAsync<McpProtocolException>(async () => await client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken));
+                await Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync("does-not-exist", cancellationToken: TestContext.Current.CancellationToken));
+            }, []);
+
+            await WaitForAsync(() =>
+                activities.Any(a => a.DisplayName == "tools/call ReturnErrorResult" && a.Kind == ActivityKind.Server) &&
+                activities.Any(a => a.DisplayName == "prompts/list" && a.Kind == ActivityKind.Server) &&
+                activities.Any(a => a.DisplayName == "tools/call does-not-exist" && a.Kind == ActivityKind.Server));
+        }
+
+        // isError tool results: error.type=tool_error marks the failure; the content must not be copied into the status.
+        foreach (var kind in new[] { ActivityKind.Client, ActivityKind.Server })
+        {
+            var errorResultCall = Assert.Single(activities, a => a.DisplayName == "tools/call ReturnErrorResult" && a.Kind == kind);
+            Assert.Equal(ActivityStatusCode.Error, errorResultCall.Status);
+            Assert.Null(errorResultCall.StatusDescription);
+            Assert.Equal("tool_error", errorResultCall.Tags.Single(t => t.Key == "error.type").Value);
+        }
+
+        // Exceptions that aren't McpProtocolException: the exception message must not be copied into the status.
+        var listPromptsServer = Assert.Single(activities, a => a.DisplayName == "prompts/list" && a.Kind == ActivityKind.Server);
+        Assert.Equal(ActivityStatusCode.Error, listPromptsServer.Status);
+        Assert.Null(listPromptsServer.StatusDescription);
+        Assert.Equal(typeof(InvalidOperationException).FullName, listPromptsServer.Tags.Single(t => t.Key == "error.type").Value);
+
+        // McpProtocolException: the message is the JSON-RPC error message, which is kept.
+        var doesNotExistServer = Assert.Single(activities, a => a.DisplayName == "tools/call does-not-exist" && a.Kind == ActivityKind.Server);
+        Assert.Equal(ActivityStatusCode.Error, doesNotExistServer.Status);
+        Assert.NotNull(doesNotExistServer.StatusDescription);
+
+        Assert.DoesNotContain(activities, a => a.StatusDescription?.Contains("secret") is true);
+    }
+
+    [Fact]
     public async Task Session_McpAttributesAddedToOuterExecuteToolActivity()
     {
         // This test simulates the scenario where FunctionInvokingChatClient creates an outer
@@ -241,7 +288,12 @@ public class DiagnosticTests
                 ToolCollection = [
                     McpServerTool.Create((int amount) => amount * 2, new() { Name = "DoubleValue", Description = "Doubles the value." }),
                     McpServerTool.Create(() => { throw new Exception("boom"); }, new() { Name = "Throw", Description = "Throws error." }),
-                ]
+                    McpServerTool.Create(() => new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = "secret tool content" }] }, new() { Name = "ReturnErrorResult", Description = "Returns an error result." }),
+                ],
+                Handlers = new()
+                {
+                    ListPromptsHandler = (request, ct) => throw new InvalidOperationException("secret exception message"),
+                },
             }))
         {
             serverTask = server.RunAsync(TestContext.Current.CancellationToken);
