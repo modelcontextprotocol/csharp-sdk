@@ -16,11 +16,13 @@ uid: apps
 
 ## Installation
 
-MCP Apps is provided in the `ModelContextProtocol.Extensions.Apps` package, which layers on top of the core SDK:
+MCP Apps is provided in the `ModelContextProtocol.Extensions.Apps` package, which depends only on `ModelContextProtocol.Core`:
 
 ```shell
 dotnet add package ModelContextProtocol.Extensions.Apps
 ```
+
+To host a server, also reference `ModelContextProtocol` (for `AddMcpServer()`) or `ModelContextProtocol.AspNetCore` (for HTTP transports).
 
 ## Overview
 
