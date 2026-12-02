@@ -393,7 +393,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             return callToolResult;
         }
 
-        bool restoreRequiredNulls = request.MatchedPrimitive is null || ReferenceEquals(request.MatchedPrimitive, this);
+        bool restoreRequiredNulls = ShouldRestoreRequiredNulls(request);
         JsonElement? structuredContent = CreateStructuredResponse(
             result, request.Server.NegotiatedProtocolVersion, restoreRequiredNulls);
         return result switch
@@ -438,6 +438,41 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             },
         };
     }
+
+    private bool ShouldRestoreRequiredNulls(RequestContext<CallToolRequestParams> request)
+    {
+        if (request.MatchedPrimitive is null || ReferenceEquals(request.MatchedPrimitive, this))
+        {
+            return true;
+        }
+
+        if (request.MatchedPrimitive is not McpServerTool matchedTool)
+        {
+            return false;
+        }
+
+        McpServerTool current = matchedTool;
+        while (current is DelegatingMcpServerTool delegatingTool)
+        {
+            if (!OutputSchemasEqual(current.ProtocolTool.OutputSchema, ProtocolTool.OutputSchema))
+            {
+                return false;
+            }
+
+            current = delegatingTool.InnerTool;
+            if (ReferenceEquals(current, this))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool OutputSchemasEqual(JsonElement? left, JsonElement? right) =>
+        left is null
+            ? right is null
+            : right is { } rightSchema && JsonElement.DeepEquals(left.Value, rightSchema);
 
     /// <summary>Creates a name to use based on the supplied method and naming policy.</summary>
     internal static string DeriveName(MethodInfo method, JsonNamingPolicy? policy = null)

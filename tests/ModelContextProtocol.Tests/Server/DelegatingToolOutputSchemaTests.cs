@@ -39,6 +39,34 @@ public partial class DelegatingToolOutputSchemaTests
         });
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ListTools_TransparentDelegatingTool_RecoversRequiredNullableMembers(int depth)
+    {
+        JsonSerializerOptions serializerOptions = new(McpJsonUtilities.DefaultOptions)
+        {
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        };
+        McpServerTool inner = McpServerTool.Create(
+            () => new DelegatingNullableOutput("42", null),
+            new() { Name = "transparent_optional_note", UseStructuredContent = true, SerializerOptions = serializerOptions });
+        McpServerTool tool = inner;
+        for (int i = 0; i < depth; i++)
+        {
+            tool = new DelegatingTool(tool);
+        }
+
+        await WithClientAsync(tool, "2026-07-28", async client =>
+        {
+            var result = await client.CallToolAsync("transparent_optional_note", cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.NotNull(result.StructuredContent);
+            Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+            Assert.Equal("42", result.StructuredContent.Value.GetProperty("id").GetString());
+        });
+    }
+
     private sealed record DelegatingNullableOutput(string Id, string? Note);
 
     [Theory]
