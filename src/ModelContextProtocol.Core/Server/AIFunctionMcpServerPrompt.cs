@@ -120,10 +120,12 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
 
     private static object? BindBooleanParameter(ParameterInfo pi, AIFunctionArguments args)
     {
-        if (!args.TryGetValue(pi.Name!, out object? value))
+        // Use the name and default value the prompt's schema advertises, as AIFunctionFactory does for other parameters.
+        string name = GetArgumentName(pi);
+        if (!args.TryGetValue(name, out object? value))
         {
-            return pi.HasDefaultValue ? pi.DefaultValue :
-                throw new McpProtocolException($"Missing a value for the required parameter '{pi.Name}'.", McpErrorCode.InvalidParams);
+            return TryGetEffectiveDefaultValue(pi, out object? defaultValue) ? defaultValue :
+                throw new McpProtocolException($"Missing a value for the required parameter '{name}'.", McpErrorCode.InvalidParams);
         }
 
         bool isNullable = pi.ParameterType == typeof(bool?);
@@ -136,8 +138,33 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
             JsonElement { ValueKind: JsonValueKind.String } element when bool.TryParse(element.GetString(), out bool parsed) => parsed,
             null when isNullable => null,
             JsonElement { ValueKind: JsonValueKind.Null } when isNullable => null,
-            _ => throw new McpProtocolException($"The value for the parameter '{pi.Name}' must be true or false.", McpErrorCode.InvalidParams),
+            _ => throw new McpProtocolException($"The value for the parameter '{name}' must be true or false.", McpErrorCode.InvalidParams),
         };
+    }
+
+#pragma warning disable MEAI001 // AIParameterNameAttribute is experimental.
+    private static string GetArgumentName(ParameterInfo pi) =>
+        pi.GetCustomAttribute<AIParameterNameAttribute>(inherit: true)?.Name ?? pi.Name!;
+#pragma warning restore MEAI001
+
+    // A [DefaultValue] attribute takes precedence over the parameter's declared default value, and an optional
+    // parameter without either defaults to null, matching how the prompt's schema marks arguments as optional.
+    private static bool TryGetEffectiveDefaultValue(ParameterInfo pi, out object? defaultValue)
+    {
+        if (pi.GetCustomAttribute<DefaultValueAttribute>(inherit: true) is { } attribute)
+        {
+            defaultValue = attribute.Value;
+            return true;
+        }
+
+        if (pi.HasDefaultValue || pi.IsOptional)
+        {
+            defaultValue = pi.HasDefaultValue ? pi.DefaultValue : null;
+            return true;
+        }
+
+        defaultValue = null;
+        return false;
     }
 
     /// <summary>Creates an <see cref="McpServerPrompt"/> that wraps the specified <see cref="AIFunction"/>.</summary>

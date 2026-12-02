@@ -398,6 +398,33 @@ public class McpServerPromptTests
         Assert.Equal("formal=True", Assert.IsType<TextContentBlock>(Assert.Single(result.Messages).Content).Text);
     }
 
+    [Fact]
+    public async Task BindsBooleanArgumentByItsSchemaName()
+    {
+#pragma warning disable MEAI001 // AIParameterNameAttribute is experimental.
+        McpServerPrompt prompt = McpServerPrompt.Create(([AIParameterName("is_formal")] bool formal) => $"formal={formal}");
+#pragma warning restore MEAI001
+
+        Assert.Equal("is_formal", Assert.Single(prompt.ProtocolPrompt.Arguments!).Name);
+
+        var result = await GetPromptAsync(prompt, new() { ["is_formal"] = JsonDocument.Parse("\"true\"").RootElement });
+        Assert.Equal("formal=True", Assert.IsType<TextContentBlock>(Assert.Single(result.Messages).Content).Text);
+
+        var exception = await Assert.ThrowsAsync<McpProtocolException>(() => GetPromptAsync(prompt, []));
+        Assert.Contains("'is_formal'", exception.Message);
+    }
+
+    [Fact]
+    public async Task UsesDefaultValueAttributeForMissingBooleanArgument()
+    {
+        McpServerPrompt prompt = McpServerPrompt.Create(([DefaultValue(true)] bool formal) => $"formal={formal}");
+
+        Assert.False(Assert.Single(prompt.ProtocolPrompt.Arguments!).Required);
+
+        var result = await GetPromptAsync(prompt, []);
+        Assert.Equal("formal=True", Assert.IsType<TextContentBlock>(Assert.Single(result.Messages).Content).Text);
+    }
+
     [Theory]
     [InlineData("\"yes\"")]
     [InlineData("1")]
