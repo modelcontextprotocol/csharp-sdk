@@ -13,18 +13,25 @@ This is the HTTP transport implementation of the EverythingServer sample. It dem
 - Logging level management
 - OpenTelemetry integration
 
+## Protocol Versions
+
+This sample uses stateful Streamable HTTP (`SessionMode = HttpServerSessionMode.Stateful`) because sampling, resource subscriptions and the per-session background notifications all rely on a session. Starting with protocol version `2026-07-28`, Streamable HTTP no longer supports sessions, so this server only negotiates protocol versions up to `2025-11-25` and rejects `2026-07-28` requests.
+
+- The C# SDK client falls back to `2025-11-25` automatically when `McpClientOptions.ProtocolVersion` is left unset. A client that pins `2026-07-28` fails to connect.
+- Native `2026-07-28` support (MRTR and `subscriptions/listen`) is out of scope for this sample.
+
 ## Running the Server
 
 ```bash
-dotnet run --project samples/EverythingServer.Http/EverythingServer.csproj
+dotnet run --project samples/EverythingServer.Http/EverythingServer.Http.csproj
 ```
 
-By default, the server runs on `http://localhost:5000` and `https://localhost:5001`.
+By default (the `http` launch profile), the server listens on `http://localhost:3001`. Add `--launch-profile https` to also listen on `https://localhost:7133`.
 
 You can configure the port and other settings in `appsettings.json` or via command-line arguments:
 
 ```bash
-dotnet run --project samples/EverythingServer.Http/EverythingServer.csproj --urls "http://localhost:3000"
+dotnet run --project samples/EverythingServer.Http/EverythingServer.Http.csproj --urls "http://localhost:3000"
 ```
 
 ## Testing the Server

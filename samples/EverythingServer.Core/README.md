@@ -11,7 +11,7 @@ This library contains:
   - `AnnotatedMessageTool`: Returns annotated messages
   - `EchoTool`: Echoes input back to the client
   - `LongRunningTool`: Demonstrates long-running operations with progress reporting
-  - `PrintEnvTool`: Prints environment variables
+  - `PrintEnvTool`: Lists environment variable names (values are omitted because they can contain secrets)
   - `SampleLlmTool`: Example LLM sampling integration
   - `TinyImageTool`: Returns image content
 

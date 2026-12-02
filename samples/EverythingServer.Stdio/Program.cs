@@ -39,11 +39,17 @@ builder.Logging.AddConsole(options =>
 });
 
 ResourceBuilder resource = ResourceBuilder.CreateDefault().AddService("everything-server");
-builder.Services.AddOpenTelemetry()
+var otel = builder.Services.AddOpenTelemetry()
     .WithTracing(b => b.AddSource("*").AddHttpClientInstrumentation().SetResourceBuilder(resource))
     .WithMetrics(b => b.AddMeter("*").AddHttpClientInstrumentation().SetResourceBuilder(resource))
-    .WithLogging(b => b.SetResourceBuilder(resource))
-    .UseOtlpExporter();
+    .WithLogging(b => b.SetResourceBuilder(resource));
+
+// Export only when a collector is configured. Without one, the OTLP exporter spends ~5 seconds on
+// shutdown trying to flush to the default endpoint, delaying exit after the client closes stdin.
+if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+{
+    otel.UseOtlpExporter();
+}
 
 var app = builder.Build();
 

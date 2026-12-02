@@ -111,18 +111,23 @@ public static class EverythingServerExtensions
                 
                 if (ctx.Params?.Uri is { } uri)
                 {
-                    sessionSubscriptions.TryAdd(uri, 0);
-
-                    await ctx.Server.SampleAsync([
-                        new ChatMessage(ChatRole.System, "You are a helpful test server"),
-                        new ChatMessage(ChatRole.User, $"Resource {uri}, context: A new subscription was started"),
-                    ],
-                    chatOptions: new ChatOptions
+                    // Sampling is optional and separate from subscribing: only sample when the client supports it,
+                    // and record the subscription afterwards so a failed request leaves no subscription behind.
+                    if (ctx.Server.ClientCapabilities?.Sampling is not null)
                     {
-                        MaxOutputTokens = 100,
-                        Temperature = 0.7f,
-                    },
-                    cancellationToken: ct);
+                        await ctx.Server.SampleAsync([
+                            new ChatMessage(ChatRole.System, "You are a helpful test server"),
+                            new ChatMessage(ChatRole.User, $"Resource {uri}, context: A new subscription was started"),
+                        ],
+                        chatOptions: new ChatOptions
+                        {
+                            MaxOutputTokens = 100,
+                            Temperature = 0.7f,
+                        },
+                        cancellationToken: ct);
+                    }
+
+                    sessionSubscriptions.TryAdd(uri, 0);
                 }
 
                 return new EmptyResult();

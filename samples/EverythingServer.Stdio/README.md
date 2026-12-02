@@ -18,6 +18,15 @@ The stdio server includes all the same capabilities as the HTTP version:
 - Progress reporting
 - OpenTelemetry integration
 
+## Protocol Versions
+
+The server negotiates protocol versions up to `2026-07-28`, but the resource subscription and logging level demonstrations use methods that the `2026-07-28` revision removed, so they only work on `2025-11-25` and earlier:
+
+- `resources/subscribe` and `resources/unsubscribe` are rejected on `2026-07-28` (the replacement is `subscriptions/listen` with `resourceSubscriptions`).
+- `logging/setLevel` is rejected on `2026-07-28` (the replacement is the per-request `_meta/io.modelcontextprotocol/logLevel` field).
+
+To exercise these demonstrations, pin the client to `2025-11-25`, for example with `McpClientOptions.ProtocolVersion = "2025-11-25"` in the C# SDK. Tools, including sampling through `sampleLLM`, work on both revisions. Native `2026-07-28` support (MRTR and `subscriptions/listen`) is out of scope for this sample.
+
 ## Running the Server
 
 ```bash
@@ -25,6 +34,8 @@ dotnet run --project samples/EverythingServer.Stdio/EverythingServer.Stdio.cspro
 ```
 
 The server will read JSON-RPC messages from stdin and write responses to stdout. All diagnostic logging is sent to stderr to avoid interfering with the MCP protocol.
+
+OpenTelemetry traces, metrics and logs are exported over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (for example, `http://localhost:4317` for a local collector). Without it, nothing is exported, so the process exits promptly when the client closes stdin.
 
 ## Using with MCP Clients
 
