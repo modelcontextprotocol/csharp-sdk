@@ -43,6 +43,7 @@ public sealed class LoggingMessageNotificationParams : NotificationParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("logger")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Logger { get; set; }
 
     /// <summary>

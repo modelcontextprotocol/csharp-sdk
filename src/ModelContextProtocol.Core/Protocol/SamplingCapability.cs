@@ -27,11 +27,13 @@ public sealed class SamplingCapability
     /// If not declared, servers should only use includeContext: "none".
     /// </remarks>
     [JsonPropertyName("context")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SamplingContextCapability? Context { get; set; }
 
     /// <summary>
     /// Gets or sets whether the client supports tool use via tools and toolChoice parameters.
     /// </summary>
     [JsonPropertyName("tools")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SamplingToolsCapability? Tools { get; set; }
 }

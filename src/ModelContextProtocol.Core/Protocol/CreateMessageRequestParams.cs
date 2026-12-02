@@ -31,6 +31,7 @@ public sealed class CreateMessageRequestParams : RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("includeContext")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContextInclusion? IncludeContext { get; set; }
 
     /// <summary>
@@ -71,6 +72,7 @@ public sealed class CreateMessageRequestParams : RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("metadata")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Metadata { get; set; }
 
     /// <summary>
@@ -91,6 +93,7 @@ public sealed class CreateMessageRequestParams : RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("modelPreferences")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ModelPreferences? ModelPreferences { get; set; }
 
     /// <summary>
@@ -112,6 +115,7 @@ public sealed class CreateMessageRequestParams : RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("stopSequences")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? StopSequences { get; set; }
 
     /// <summary>
@@ -121,6 +125,7 @@ public sealed class CreateMessageRequestParams : RequestParams
     /// The client might modify or omit this prompt.
     /// </remarks>
     [JsonPropertyName("systemPrompt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SystemPrompt { get; set; }
 
     /// <summary>
@@ -136,6 +141,7 @@ public sealed class CreateMessageRequestParams : RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("temperature")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public float? Temperature { get; set; }
 
     /// <summary>
@@ -146,6 +152,7 @@ public sealed class CreateMessageRequestParams : RequestParams
     /// They do not need to correspond to tools registered on the server via <see cref="RequestMethods.ToolsList"/>.
     /// </remarks>
     [JsonPropertyName("tools")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<Tool>? Tools { get; set; }
 
     /// <summary>
@@ -155,5 +162,6 @@ public sealed class CreateMessageRequestParams : RequestParams
     /// This controls whether and how the model uses the request-scoped <see cref="Tools"/> during sampling.
     /// </remarks>
     [JsonPropertyName("toolChoice")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ToolChoice? ToolChoice { get; set; }
 }

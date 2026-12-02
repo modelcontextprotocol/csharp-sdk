@@ -30,5 +30,6 @@ public sealed class PromptsCapability
     /// to available prompts.
     /// </remarks>
     [JsonPropertyName("listChanged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ListChanged { get; set; }
 }

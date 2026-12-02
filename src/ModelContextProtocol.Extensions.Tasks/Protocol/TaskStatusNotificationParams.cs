@@ -55,6 +55,7 @@ public abstract class TaskStatusNotificationParams : NotificationParams
     /// Gets or sets an optional message describing the current task state.
     /// </summary>
     [JsonPropertyName("statusMessage")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StatusMessage { get; set; }
 
     /// <summary>
@@ -73,12 +74,14 @@ public abstract class TaskStatusNotificationParams : NotificationParams
     /// Gets or sets the time-to-live duration from creation, or <see langword="null"/> for unlimited.
     /// </summary>
     [JsonPropertyName("ttlMs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TimeSpan? TimeToLive { get; set; }
 
     /// <summary>
     /// Gets or sets the suggested polling interval in milliseconds.
     /// </summary>
     [JsonPropertyName("pollIntervalMs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? PollIntervalMs { get; set; }
 
     /// <summary>
@@ -388,5 +391,6 @@ public sealed class InputRequiredTaskNotificationParams : TaskStatusNotification
     /// the typed format defined by the Multi Round-Trip Requests (MRTR) extension (SEP-2322).
     /// </remarks>
     [JsonPropertyName("inputRequests")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, InputRequest>? InputRequests { get; set; }
 }

@@ -23,6 +23,7 @@ public sealed class JsonRpcMessageContext
     /// SHOULD include JSON-RPC responses in the HTTP response body for the POST request containing
     /// the corresponding JSON-RPC request. It can be <see langword="null"/> for other transports.
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ITransport? RelatedTransport { get; set; }
 
     /// <summary>
@@ -35,6 +36,7 @@ public sealed class JsonRpcMessageContext
     /// context with the JSON-RPC message. This is particularly useful for enabling IHttpContextAccessor
     /// in tool calls.
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ExecutionContext? ExecutionContext { get; set; }
 
     /// <summary>
@@ -58,6 +60,7 @@ public sealed class JsonRpcMessageContext
     /// throughout the message processing pipeline.
     /// </para>
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ClaimsPrincipal? User { get; set; }
 
     /// <summary>
@@ -74,6 +77,7 @@ public sealed class JsonRpcMessageContext
     /// is available in request filters and handlers.
     /// </para>
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, object?>? Items { get; set; }
 
     /// <summary>
@@ -95,6 +99,7 @@ public sealed class JsonRpcMessageContext
     /// the server validates and projects the matching per-request <c>_meta</c> value. Under an established legacy
     /// revision, future reserved metadata remains opaque and does not establish or change the negotiated session version.
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ProtocolVersion { get; set; }
 
     /// <summary>
@@ -106,6 +111,7 @@ public sealed class JsonRpcMessageContext
     /// the server uses this in lieu of the value previously captured during the <c>initialize</c> handshake. Future reserved
     /// metadata remains opaque under legacy revisions, which continue to use their initialized identity.
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Implementation? ClientInfo { get; set; }
 
     /// <summary>
@@ -118,6 +124,7 @@ public sealed class JsonRpcMessageContext
     /// Future reserved metadata remains opaque under legacy revisions, which continue to use the capabilities
     /// negotiated during initialization.
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ClientCapabilities? ClientCapabilities { get; set; }
 
     /// <summary>
@@ -129,6 +136,7 @@ public sealed class JsonRpcMessageContext
     /// <see cref="RequestMethods.LoggingSetLevel"/> RPC. When absent from a modern request, the server MUST NOT emit
     /// log notifications for the request. Legacy requests continue to use their negotiated logging behavior.
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LoggingLevel? LogLevel { get; set; }
 
     /// <summary>

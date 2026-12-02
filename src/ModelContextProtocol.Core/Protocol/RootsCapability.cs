@@ -33,5 +33,6 @@ public sealed class RootsCapability
     /// This enables servers to stay synchronized with client-side changes to available roots.
     /// </remarks>
     [JsonPropertyName("listChanged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ListChanged { get; set; }
 }
