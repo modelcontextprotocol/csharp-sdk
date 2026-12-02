@@ -3,7 +3,9 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using ModelContextProtocol.Tests.Utils;
 using OpenTelemetry.Trace;
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json;
@@ -160,7 +162,8 @@ public class DiagnosticTests
             a.Kind == ActivityKind.Client);
 
         Assert.Equal(ActivityStatusCode.Error, doesNotExistToolClient.Status);
-        Assert.Equal("-32602", doesNotExistToolClient.Tags.Single(t => t.Key == "rpc.response.status_code").Value);
+        Assert.Equal("-32602", doesNotExistToolClient.Tags.Single(t => t.Key == "rpc.status_code").Value);
+        Assert.DoesNotContain(doesNotExistToolClient.Tags, t => t.Key == "rpc.response.status_code");
 
         var doesNotExistToolServer = Assert.Single(activities, a =>
             a.Tags.Any(t => t.Key == "gen_ai.tool.name" && t.Value == "does-not-exist") &&
@@ -169,7 +172,39 @@ public class DiagnosticTests
             a.Kind == ActivityKind.Server);
 
         Assert.Equal(ActivityStatusCode.Error, doesNotExistToolServer.Status);
-        Assert.Equal("-32602", doesNotExistToolClient.Tags.Single(t => t.Key == "rpc.response.status_code").Value);
+        Assert.Equal("-32602", doesNotExistToolServer.Tags.Single(t => t.Key == "rpc.status_code").Value);
+        Assert.DoesNotContain(doesNotExistToolServer.Tags, t => t.Key == "rpc.response.status_code");
+    }
+
+    [Fact]
+    public async Task Session_FailedToolCall_OperationDurationUsesRpcStatusCode()
+    {
+        var recorded = new ConcurrentQueue<KeyValuePair<string, object?>[]>();
+
+        using (var listener = new MeterListener())
+        {
+            listener.InstrumentPublished = (instrument, l) =>
+            {
+                if (instrument.Meter.Name == "Experimental.ModelContextProtocol" &&
+                    instrument.Name == "mcp.server.operation.duration")
+                {
+                    l.EnableMeasurementEvents(instrument);
+                }
+            };
+            listener.SetMeasurementEventCallback<double>((_, _, tags, _) => recorded.Enqueue(tags.ToArray()));
+            listener.Start();
+
+            await RunConnected(async (client, server) =>
+            {
+                await Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync("does-not-exist", cancellationToken: TestContext.Current.CancellationToken));
+            }, []);
+
+            await WaitForAsync(() => recorded.Any(tags => tags.Any(t => t.Key == "error.type" && (string?)t.Value == "-32602")));
+        }
+
+        var failed = recorded.First(tags => tags.Any(t => t.Key == "error.type" && (string?)t.Value == "-32602"));
+        Assert.Equal("-32602", failed.Single(t => t.Key == "rpc.status_code").Value);
+        Assert.DoesNotContain(failed, t => t.Key == "rpc.response.status_code");
     }
 
     [Fact]
