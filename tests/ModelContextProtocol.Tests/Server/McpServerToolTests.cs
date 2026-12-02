@@ -516,7 +516,7 @@ public partial class McpServerToolTests
         AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema.Value, result.StructuredContent);
     }
 
-    [Theory]
+    [Theory(Skip = "Requires reflection-based serialization", SkipType = typeof(JsonSerializer), SkipUnless = nameof(JsonSerializer.IsReflectionEnabledByDefault))]
     [InlineData(true)]
     [InlineData(false)]
     public async Task StructuredOutput_DefaultOptions_IncludesRequiredNullProperties(bool useRecord)
@@ -534,7 +534,7 @@ public partial class McpServerToolTests
         AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema.Value, result.StructuredContent);
     }
 
-    [Theory]
+    [Theory(Skip = "Requires reflection-based serialization", SkipType = typeof(JsonSerializer), SkipUnless = nameof(JsonSerializer.IsReflectionEnabledByDefault))]
     [InlineData(true)]
     [InlineData(false)]
     public async Task StructuredOutput_OmitsNullProperties_WhenConfigured(bool useAttribute)

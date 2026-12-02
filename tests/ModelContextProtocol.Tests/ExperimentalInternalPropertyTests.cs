@@ -48,7 +48,9 @@ public class ExperimentalInternalPropertyTests
     private static IEnumerable<(Type Type, PropertyInfo Property)> GetExperimentalPropertiesOnStableTypes()
     {
         var protocolTypes = typeof(Tool).Assembly.GetTypes()
-            .Where(t => t.Namespace == "ModelContextProtocol.Protocol" && t.IsClass && !t.IsAbstract);
+            .Where(t => t.Namespace == "ModelContextProtocol.Protocol" && t.IsClass && !t.IsAbstract)
+            // JsonRpcMessageContext is never serialized.
+            .Where(t => t != typeof(JsonRpcMessageContext));
 
         foreach (var type in protocolTypes)
         {

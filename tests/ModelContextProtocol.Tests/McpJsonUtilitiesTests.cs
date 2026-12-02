@@ -43,15 +43,15 @@ public static class McpJsonUtilitiesTests
     {
         var options = useProtocolOptions ? McpJsonUtilities.ProtocolOptions : McpJsonUtilities.DefaultOptions;
 
+        Assert.Equal("""{"name":"t","inputSchema":{"type":"object"}}""", JsonSerializer.Serialize(new Tool { Name = "t" }, options));
+
         if (JsonSerializer.IsReflectionEnabledByDefault)
         {
             Assert.Equal("""{"city":null}""", JsonSerializer.Serialize(new WeatherQuery(), options));
+            Assert.Equal("""{"type":"string"}""", JsonSerializer.Serialize(new ElicitRequestParams.StringSchema(), options));
+            Assert.Equal("""{"type":"number"}""", JsonSerializer.Serialize(new ElicitRequestParams.NumberSchema(), options));
+            Assert.Equal("{}", JsonSerializer.Serialize(new RequestParamsMetadata(), options));
         }
-
-        Assert.Equal("""{"name":"t","inputSchema":{"type":"object"}}""", JsonSerializer.Serialize(new Tool { Name = "t" }, options));
-        Assert.Equal("""{"type":"string"}""", JsonSerializer.Serialize(new ElicitRequestParams.StringSchema(), options));
-        Assert.Equal("""{"type":"number"}""", JsonSerializer.Serialize(new ElicitRequestParams.NumberSchema(), options));
-        Assert.Equal("{}", JsonSerializer.Serialize(new RequestParamsMetadata(), options));
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public static class McpJsonUtilitiesTests
                 continue;
             }
 
-            foreach (JsonPropertyInfo property in typeInfo.Properties)
+            foreach (JsonPropertyInfo property in typeInfo.Properties.Where(p => p.Get is not null))
             {
                 pending.Enqueue(Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType);
 
@@ -126,7 +126,7 @@ public static class McpJsonUtilitiesTests
                     ? Nullable.GetUnderlyingType(property.PropertyType) is not null
                     : property.IsGetNullable;
 
-                if (isNullable && property.Get is not null && property.ShouldSerialize is null)
+                if (isNullable && property.ShouldSerialize is null)
                 {
                     failures.Add($"{type.FullName}.{property.Name}");
                 }
