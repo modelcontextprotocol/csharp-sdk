@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using ModelContextProtocol.Extensions.Tasks;
 using ModelContextProtocol.Protocol;
 
 namespace ModelContextProtocol.Tests;
@@ -126,7 +127,14 @@ public static class McpJsonUtilitiesTests
                     ? Nullable.GetUnderlyingType(property.PropertyType) is not null
                     : property.IsGetNullable;
 
-                if (isNullable && property.ShouldSerialize is null)
+                // JSON-RPC results and task TTLs are required even when null.
+                bool requiredNullableProperty =
+                    (type == typeof(JsonRpcResponse) && property.Name == "result") ||
+                    (property.Name == "ttlMs" &&
+                        (type == typeof(CreateTaskResult) || typeof(GetTaskResult).IsAssignableFrom(type) ||
+                         typeof(TaskStatusNotificationParams).IsAssignableFrom(type)));
+
+                if (isNullable && property.ShouldSerialize is null && !requiredNullableProperty)
                 {
                     failures.Add($"{type.FullName}.{property.Name}");
                 }

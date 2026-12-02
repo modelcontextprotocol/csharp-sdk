@@ -16,6 +16,13 @@ namespace ModelContextProtocol.Tests;
 public class ExperimentalInternalPropertyTests
 {
     [Fact]
+    public void JsonRpcMessageContext_RoutingName_IsHiddenFromSourceGenerator()
+    {
+        Assert.DoesNotContain(JsonRpcMessageContextTestContext.Default.JsonRpcMessageContext.Properties,
+            property => property.Name == "RoutingName" && property.Get is not null);
+    }
+
+    [Fact]
     public void ExperimentalProperties_MustBeHiddenFromSourceGenerator()
     {
         // [Experimental] properties on stable protocol types must use the internal property
@@ -48,9 +55,7 @@ public class ExperimentalInternalPropertyTests
     private static IEnumerable<(Type Type, PropertyInfo Property)> GetExperimentalPropertiesOnStableTypes()
     {
         var protocolTypes = typeof(Tool).Assembly.GetTypes()
-            .Where(t => t.Namespace == "ModelContextProtocol.Protocol" && t.IsClass && !t.IsAbstract)
-            // JsonRpcMessageContext is never serialized.
-            .Where(t => t != typeof(JsonRpcMessageContext));
+            .Where(t => t.Namespace == "ModelContextProtocol.Protocol" && t.IsClass && !t.IsAbstract);
 
         foreach (var type in protocolTypes)
         {
@@ -69,3 +74,6 @@ public class ExperimentalInternalPropertyTests
         }
     }
 }
+
+[JsonSerializable(typeof(JsonRpcMessageContext))]
+internal sealed partial class JsonRpcMessageContextTestContext : JsonSerializerContext;

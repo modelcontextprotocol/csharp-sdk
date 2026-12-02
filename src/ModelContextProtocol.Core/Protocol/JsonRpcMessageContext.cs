@@ -1,6 +1,7 @@
 using ModelContextProtocol.Server;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
+using System.Text.Json.Serialization;
 
 namespace ModelContextProtocol.Protocol;
 
@@ -83,6 +84,8 @@ public sealed class JsonRpcMessageContext
     /// extension methods to identify the named resource targeted by a request.
     /// </remarks>
     [Experimental(Experimentals.Extensibility_DiagnosticId, UrlFormat = Experimentals.Extensibility_Url)]
+    // Prevent source-generated serializers from referencing this experimental property.
+    [JsonIgnore]
     public string? RoutingName { get; set; }
 
     /// <summary>

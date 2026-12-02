@@ -69,7 +69,7 @@ public sealed class CreateTaskResult : Result
     /// </summary>
     [JsonPropertyName("ttlMs")]
     [JsonConverter(typeof(TimeSpanMillisecondsConverter))]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public TimeSpan? TimeToLive { get; set; }
 
     /// <summary>
