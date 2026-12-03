@@ -526,5 +526,38 @@ public static class TaskSerializationTests
         Assert.Equal("complete", (string?)node["resultType"]);
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("42")]
+    [InlineData("-1")]
+    [InlineData("\"0\"")]
+    [InlineData("\"42\"")]
+    public static void McpTaskStatus_RejectsIntegerValues(string statusJson)
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<McpTaskStatus>(statusJson, McpTasksJsonContext.Default.Options));
+
+        if (JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<McpTaskStatus>(statusJson, McpJsonUtilities.DefaultOptions));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<McpTaskStatus>(statusJson, JsonSerializerOptions.Default));
+        }
+
+        string createTaskJson = $$"""
+            {
+                "taskId": "task-123",
+                "status": {{statusJson}},
+                "createdAt": "2025-06-01T12:00:00Z",
+                "lastUpdatedAt": "2025-06-01T12:05:00Z"
+            }
+            """;
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<CreateTaskResult>(createTaskJson, McpTasksJsonContext.Default.Options));
+    }
+
+    [Fact]
+    public static void McpTaskStatus_RejectsUndefinedValueOnSerialization()
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize((McpTaskStatus)99, McpTasksJsonContext.Default.Options));
+    }
+
     #endregion
 }
