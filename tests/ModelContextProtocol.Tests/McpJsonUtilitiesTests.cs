@@ -140,7 +140,98 @@ public static class McpJsonUtilitiesTests
         Assert.Equal("Test message", textBlocks[1].Text);
     }
 
+    [Theory]
+    [InlineData("1")]
+    [InlineData("42")]
+    [InlineData("-7")]
+    [InlineData("\"1\"")]
+    [InlineData("\"42\"")]
+    [InlineData("\"-7\"")]
+    public static void DefaultOptions_RejectsIntegerValuesForUserDefinedEnums(string json)
+    {
+        if (!JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            return;
+        }
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<EnumWithoutAnnotation>(json, McpJsonUtilities.DefaultOptions));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<EnumWithoutAnnotation?>(json, McpJsonUtilities.DefaultOptions));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<EnumWithoutAnnotation[]>($"[{json}]", McpJsonUtilities.DefaultOptions));
+    }
+
+    [Fact]
+    public static void DefaultOptions_AcceptsStringValuesAndRejectsUndefinedSerializationForUserDefinedEnums()
+    {
+        if (!JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            return;
+        }
+
+        Assert.Equal(EnumWithoutAnnotation.A, JsonSerializer.Deserialize<EnumWithoutAnnotation>("\"A\"", McpJsonUtilities.DefaultOptions));
+        Assert.Equal(EnumWithoutAnnotation.B, JsonSerializer.Deserialize<EnumWithoutAnnotation>("\"b\"", McpJsonUtilities.DefaultOptions));
+        Assert.Null(JsonSerializer.Deserialize<EnumWithoutAnnotation?>("null", McpJsonUtilities.DefaultOptions));
+        Assert.Equal([EnumWithoutAnnotation.A, EnumWithoutAnnotation.C], JsonSerializer.Deserialize<EnumWithoutAnnotation[]>("""["A","C"]""", McpJsonUtilities.DefaultOptions));
+
+        Assert.Equal("\"Read, Write\"", JsonSerializer.Serialize(FlagsEnum.Read | FlagsEnum.Write, McpJsonUtilities.DefaultOptions));
+        Assert.Equal(FlagsEnum.Read | FlagsEnum.Write, JsonSerializer.Deserialize<FlagsEnum>("\"Read, Write\"", McpJsonUtilities.DefaultOptions));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<FlagsEnum>("3", McpJsonUtilities.DefaultOptions));
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize((EnumWithoutAnnotation)42, McpJsonUtilities.DefaultOptions));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("42")]
+    [InlineData("-1")]
+    [InlineData("\"0\"")]
+    [InlineData("\"42\"")]
+    public static void ProtocolEnums_RejectIntegerValues(string json)
+    {
+        foreach (JsonSerializerOptions options in new[] { McpJsonUtilities.DefaultOptions, McpJsonUtilities.ProtocolOptions })
+        {
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Role>(json, options));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<LoggingLevel>(json, options));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<CacheScope>(json, options));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ContextInclusion>(json, options));
+        }
+
+        if (JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Role>(json, JsonSerializerOptions.Default));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<LoggingLevel>(json, JsonSerializerOptions.Default));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<CacheScope>(json, JsonSerializerOptions.Default));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ContextInclusion>(json, JsonSerializerOptions.Default));
+        }
+    }
+
+    [Fact]
+    public static void ProtocolEnums_RoundTripValidStringsAndRejectUndefinedSerialization()
+    {
+        foreach (JsonSerializerOptions options in new[] { McpJsonUtilities.DefaultOptions, McpJsonUtilities.ProtocolOptions })
+        {
+            Assert.Equal("\"user\"", JsonSerializer.Serialize(Role.User, options));
+            Assert.Equal(Role.Assistant, JsonSerializer.Deserialize<Role>("\"assistant\"", options));
+            Assert.Throws<JsonException>(() => JsonSerializer.Serialize((Role)42, options));
+
+            Assert.Equal("\"debug\"", JsonSerializer.Serialize(LoggingLevel.Debug, options));
+            Assert.Equal(LoggingLevel.Critical, JsonSerializer.Deserialize<LoggingLevel>("\"critical\"", options));
+            Assert.Throws<JsonException>(() => JsonSerializer.Serialize((LoggingLevel)99, options));
+
+            Assert.Equal("\"public\"", JsonSerializer.Serialize(CacheScope.Public, options));
+            Assert.Equal(CacheScope.Private, JsonSerializer.Deserialize<CacheScope>("\"private\"", options));
+            Assert.Throws<JsonException>(() => JsonSerializer.Serialize((CacheScope)42, options));
+
+            Assert.Equal("\"thisServer\"", JsonSerializer.Serialize(ContextInclusion.ThisServer, options));
+            Assert.Equal(ContextInclusion.AllServers, JsonSerializer.Deserialize<ContextInclusion>("\"allServers\"", options));
+            Assert.Throws<JsonException>(() => JsonSerializer.Serialize((ContextInclusion)42, options));
+        }
+    }
+
     public enum EnumWithoutAnnotation { A = 1, B = 2, C = 3 }
+
+    [Flags]
+    public enum FlagsEnum { None = 0, Read = 1, Write = 2 }
 
     [JsonConverter(typeof(JsonStringEnumConverter<EnumWithAnnotation>))]
     public enum EnumWithAnnotation { A = 1, B = 2, C = 3 }
