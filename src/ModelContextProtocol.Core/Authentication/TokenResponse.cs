@@ -17,12 +17,14 @@ internal sealed class TokenResponse
     /// Gets or sets the refresh token.
     /// </summary>
     [JsonPropertyName("refresh_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RefreshToken { get; set; }
 
     /// <summary>
     /// Gets or sets the number of seconds until the access token expires.
     /// </summary>
     [JsonPropertyName("expires_in")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ExpiresIn { get; set; }
 
     /// <summary>
@@ -35,5 +37,6 @@ internal sealed class TokenResponse
     /// Gets or sets the scope of the access token.
     /// </summary>
     [JsonPropertyName("scope")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Scope { get; set; }
 }

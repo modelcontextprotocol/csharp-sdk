@@ -1,6 +1,7 @@
 using ModelContextProtocol.Protocol;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace ModelContextProtocol.Tests.Protocol;
 
@@ -273,6 +274,23 @@ public static class JsonRpcMessageConverterTests
         Assert.Equal(original.JsonRpc, deserialized.JsonRpc);
         Assert.Equal(original.Id, deserialized.Id);
         Assert.True(deserialized.Result?["success"]?.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData(JsonIgnoreCondition.Never)]
+    [InlineData(JsonIgnoreCondition.WhenWritingNull)]
+    public static void RoundTrip_ResponseWithNullResult_WritesResult(JsonIgnoreCondition ignoreCondition)
+    {
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions) { DefaultIgnoreCondition = ignoreCondition };
+        var original = new JsonRpcResponse { Id = new RequestId(1), Result = null };
+
+        string json = JsonSerializer.Serialize<JsonRpcMessage>(original, options);
+        using JsonDocument document = JsonDocument.Parse(json);
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("result").ValueKind);
+
+        var response = Assert.IsType<JsonRpcResponse>(JsonSerializer.Deserialize<JsonRpcMessage>(json, options));
+        Assert.Equal(original.Id, response.Id);
+        Assert.Null(response.Result);
     }
 
     [Fact]
