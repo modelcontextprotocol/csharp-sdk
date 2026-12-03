@@ -150,17 +150,6 @@ public static class AIContentExtensions
         return JsonSerializer.SerializeToNode(properties, options.GetTypeInfo(typeof(IReadOnlyDictionary<string, object?>))) as JsonObject;
     }
 
-    internal static AdditionalPropertiesDictionary ToAdditionalProperties(this JsonObject obj)
-    {
-        AdditionalPropertiesDictionary d = [];
-        foreach (var kvp in obj)
-        {
-            d.Add(kvp.Key, kvp.Value);
-        }
-
-        return d;
-    }
-
     /// <summary>
     /// Converts a <see cref="PromptMessage"/> to a <see cref="ChatMessage"/> object.
     /// </summary>
@@ -302,7 +291,18 @@ public static class AIContentExtensions
         if (ac is not null)
         {
             ac.RawRepresentation = content;
-            ac.AdditionalProperties = content.Meta?.ToAdditionalProperties();
+
+            // Merge the block's _meta into, rather than replace, any properties the conversion has already set,
+            // such as the "uri" that converting an embedded resource records. Those describe the content itself,
+            // so they take precedence over a _meta entry with the same key.
+            if (content.Meta is { } meta)
+            {
+                AdditionalPropertiesDictionary additionalProperties = ac.AdditionalProperties ??= [];
+                foreach (var kvp in meta)
+                {
+                    additionalProperties.TryAdd(kvp.Key, kvp.Value);
+                }
+            }
         }
 
         return ac;

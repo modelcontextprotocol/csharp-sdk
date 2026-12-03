@@ -2,12 +2,84 @@
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Tests.Protocol;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace ModelContextProtocol.Tests;
 
 public class AIContentExtensionsTests
 {
+    private static ResourceContents CreateResourceContents(string kind) => kind switch
+    {
+        "blob" => new BlobResourceContents { Uri = "file:///report.pdf", Blob = "cmVwb3J0"u8.ToArray(), MimeType = "application/pdf" },
+        _ => new TextResourceContents { Uri = "file:///notes.txt", Text = "notes", MimeType = "text/plain" },
+    };
+
+    [Theory]
+    [InlineData("blob")]
+    [InlineData("text")]
+    public void EmbeddedResourceBlock_ToAIContent_KeepsResourceUri(string kind)
+    {
+        var resource = CreateResourceContents(kind);
+        var aiContent = new EmbeddedResourceBlock { Resource = resource }.ToAIContent();
+
+        Assert.NotNull(aiContent);
+        Assert.NotNull(aiContent.AdditionalProperties);
+        Assert.Equal(resource.Uri, aiContent.AdditionalProperties["uri"]);
+    }
+
+    [Theory]
+    [InlineData("blob")]
+    [InlineData("text")]
+    public void EmbeddedResourceBlock_WithMeta_ToAIContent_KeepsResourceUriAndMeta(string kind)
+    {
+        var resource = CreateResourceContents(kind);
+        var block = new EmbeddedResourceBlock
+        {
+            Resource = resource,
+            Meta = new JsonObject { ["source"] = "crawler" },
+        };
+
+        var aiContent = block.ToAIContent();
+
+        Assert.NotNull(aiContent);
+        Assert.NotNull(aiContent.AdditionalProperties);
+        Assert.Equal(resource.Uri, aiContent.AdditionalProperties["uri"]);
+        Assert.Equal("crawler", Assert.IsAssignableFrom<JsonNode>(aiContent.AdditionalProperties["source"]).GetValue<string>());
+    }
+
+    [Fact]
+    public void EmbeddedResourceBlock_WithUriKeyInMeta_ToAIContent_ResourceUriTakesPrecedence()
+    {
+        var block = new EmbeddedResourceBlock
+        {
+            Resource = new BlobResourceContents { Uri = "file:///actual.bin", Blob = "AAEC"u8.ToArray() },
+            Meta = new JsonObject { ["uri"] = "file:///from-meta.bin" },
+        };
+
+        var aiContent = block.ToAIContent();
+
+        Assert.NotNull(aiContent);
+        Assert.Equal("file:///actual.bin", aiContent.AdditionalProperties?["uri"]);
+    }
+
+    [Fact]
+    public void ContentBlock_WithMeta_ToAIContent_CopiesMetaIntoAdditionalProperties()
+    {
+        var block = new ImageContentBlock
+        {
+            Data = "AAEC"u8.ToArray(),
+            MimeType = "image/png",
+            Meta = new JsonObject { ["source"] = "camera" },
+        };
+
+        var aiContent = block.ToAIContent();
+
+        Assert.NotNull(aiContent);
+        Assert.NotNull(aiContent.AdditionalProperties);
+        Assert.Equal("camera", Assert.IsAssignableFrom<JsonNode>(Assert.Single(aiContent.AdditionalProperties).Value).GetValue<string>());
+    }
+
     [Fact]
     public void CallToolResult_ToChatMessage_ProducesExpectedAIContent()
     {
