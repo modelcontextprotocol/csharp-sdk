@@ -24,6 +24,7 @@ The server negotiates protocol versions up to `2026-07-28`, but the resource sub
 
 - `resources/subscribe` and `resources/unsubscribe` are rejected on `2026-07-28` (the replacement is `subscriptions/listen` with `resourceSubscriptions`).
 - `logging/setLevel` is rejected on `2026-07-28` (the replacement is the per-request `_meta/io.modelcontextprotocol/logLevel` field).
+- `subscriptions/listen` grants list-changed notifications, but not `resourceSubscriptions`: the SDK doesn't yet deliver `notifications/resources/updated` on a listen stream ([#1930](https://github.com/modelcontextprotocol/csharp-sdk/issues/1930)), so the server removes them from the request before the SDK acknowledges it (`WithholdListenResourceSubscriptions` in `EverythingServer.Core`). The server still advertises `resources.subscribe` in `server/discover`.
 
 To exercise these demonstrations, pin the client to `2025-11-25`, for example with `McpClientOptions.ProtocolVersion = "2025-11-25"` in the C# SDK. Tools, including sampling through `sampleLLM`, work on both revisions. Native `2026-07-28` support (MRTR and `subscriptions/listen`) is out of scope for this sample.
 

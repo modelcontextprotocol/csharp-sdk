@@ -23,7 +23,9 @@ subscriptions["stdio"] = stdioSubscriptions;
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
-    .AddEverythingMcpHandlers(subscriptions);
+    .AddEverythingMcpHandlers(subscriptions)
+    // On 2026-07-28, don't acknowledge resource subscriptions this sample can't update yet (#1930).
+    .WithholdListenResourceSubscriptions();
 
 // Register background services for stdio mode
 builder.Services.AddHostedService(sp => new SubscriptionMessageSender(

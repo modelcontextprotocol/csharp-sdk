@@ -7,6 +7,8 @@ using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace EverythingServer.Core;
 
@@ -214,4 +216,31 @@ public static class EverythingServerExtensions
                 return new EmptyResult();
             });
     }
+
+    /// <summary>
+    /// Keeps <c>subscriptions/listen</c> acknowledgements from granting resource subscriptions.
+    /// </summary>
+    /// <remarks>
+    /// On the 2026-07-28 protocol, the SDK's built-in <c>subscriptions/listen</c> handler grants every requested
+    /// <c>resourceSubscriptions</c> URI once a subscribe handler is registered, but this sample can't send
+    /// <c>notifications/resources/updated</c> on a listen stream (https://github.com/modelcontextprotocol/csharp-sdk/issues/1930).
+    /// This filter removes well-formed <c>resourceSubscriptions</c> before the built-in handler runs, so the SDK still
+    /// handles the acknowledgement, list-changed grants and cancellation. Malformed values are left in place for the SDK
+    /// to reject. <c>server/discover</c> still advertises <c>resources.subscribe</c>.
+    /// </remarks>
+    /// <param name="builder">The MCP server builder.</param>
+    /// <returns>The MCP server builder for chaining.</returns>
+    public static IMcpServerBuilder WithholdListenResourceSubscriptions(this IMcpServerBuilder builder) =>
+        builder.WithMessageFilters(filters => filters.AddIncomingFilter(next => (context, cancellationToken) =>
+        {
+            if (context.JsonRpcMessage is JsonRpcRequest { Method: RequestMethods.SubscriptionsListen, Params: JsonObject listenParams } &&
+                listenParams["notifications"] is JsonObject notifications &&
+                notifications["resourceSubscriptions"] is JsonArray uris &&
+                uris.All(uri => uri?.GetValueKind() == JsonValueKind.String))
+            {
+                notifications.Remove("resourceSubscriptions");
+            }
+
+            return next(context, cancellationToken);
+        }));
 }
