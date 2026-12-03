@@ -84,6 +84,21 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             returnType.IsAssignableFrom(typeof(CallToolResult)) ? null : false;
     }
 
+    private static readonly AIJsonSchemaCreateOptions s_defaultSchemaOptions = new()
+    {
+        TransformSchemaNode = static (context, schema) =>
+        {
+            if (context.TypeInfo.Converter is BigIntegerJsonConverter)
+            {
+                JsonObject integerSchema = schema as JsonObject ?? new();
+                integerSchema["type"] = "integer";
+                return integerSchema;
+            }
+
+            return schema;
+        },
+    };
+
     private static AIFunctionFactoryOptions CreateAIFunctionFactoryOptions(
         MethodInfo method, McpServerToolCreateOptions? options) =>
         new()
@@ -92,7 +107,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             Description = options?.Description,
             MarshalResult = static (result, _, cancellationToken) => new ValueTask<object?>(result),
             SerializerOptions = options?.SerializerOptions ?? McpJsonUtilities.DefaultOptions,
-            JsonSchemaCreateOptions = options?.SchemaCreateOptions,
+            JsonSchemaCreateOptions = options?.SchemaCreateOptions ?? s_defaultSchemaOptions,
             ConfigureParameterBinding = pi =>
             {
                 if (RequestServiceProvider<CallToolRequestParams>.IsAugmentedWith(pi.ParameterType) ||
@@ -217,7 +232,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             {
                 newOptions.OutputSchema ??= AIJsonUtilities.CreateJsonSchema(outputSchemaType,
                     serializerOptions: newOptions.SerializerOptions ?? McpJsonUtilities.DefaultOptions,
-                    inferenceOptions: newOptions.SchemaCreateOptions);
+                    inferenceOptions: newOptions.SchemaCreateOptions ?? s_defaultSchemaOptions);
             }
         }
 

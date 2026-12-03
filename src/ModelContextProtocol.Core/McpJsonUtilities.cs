@@ -2,6 +2,7 @@ using Microsoft.Extensions.AI;
 using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -78,6 +79,7 @@ public static partial class McpJsonUtilities
             options.Converters.Add(new JsonStringEnumConverter());
         }
 
+        options.Converters.Add(new BigIntegerJsonConverter());
         options.MakeReadOnly();
         return options;
     }
@@ -135,6 +137,8 @@ public static partial class McpJsonUtilities
     [JsonSourceGenerationOptions(JsonSerializerDefaults.Web,
         NumberHandling = JsonNumberHandling.AllowReadingFromString,
         PropertyNameCaseInsensitive = false)]
+
+    [JsonSerializable(typeof(BigInteger))]
 
     // JSON-RPC
     [JsonSerializable(typeof(JsonRpcMessage))]
