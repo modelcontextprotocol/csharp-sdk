@@ -986,9 +986,9 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
 
         if (activity is { IsAllDataRequested: true })
         {
-            // Only an McpProtocolException's message is the JSON-RPC error message; other exception
-            // messages may contain sensitive data and are not copied into the status description.
-            activity.SetStatus(ActivityStatusCode.Error, (e as McpProtocolException)?.Message);
+            // An McpException's message is sent as the JSON-RPC error message, so it matches what the peer sees.
+            // Other exception messages may contain sensitive data and are not copied into the status description.
+            activity.SetStatus(ActivityStatusCode.Error, (e as McpException)?.Message);
         }
     }
 

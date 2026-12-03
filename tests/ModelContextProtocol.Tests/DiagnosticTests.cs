@@ -187,12 +187,14 @@ public class DiagnosticTests
                 var result = await client.CallToolAsync("ReturnErrorResult", cancellationToken: TestContext.Current.CancellationToken);
                 Assert.True(result.IsError);
                 await Assert.ThrowsAsync<McpProtocolException>(async () => await client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken));
+                await Assert.ThrowsAsync<McpProtocolException>(async () => await client.ListResourcesAsync(cancellationToken: TestContext.Current.CancellationToken));
                 await Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync("does-not-exist", cancellationToken: TestContext.Current.CancellationToken));
             }, []);
 
             await WaitForAsync(() =>
                 activities.Any(a => a.DisplayName == "tools/call ReturnErrorResult" && a.Kind == ActivityKind.Server) &&
                 activities.Any(a => a.DisplayName == "prompts/list" && a.Kind == ActivityKind.Server) &&
+                activities.Any(a => a.DisplayName == "resources/list" && a.Kind == ActivityKind.Server) &&
                 activities.Any(a => a.DisplayName == "tools/call does-not-exist" && a.Kind == ActivityKind.Server));
         }
 
@@ -205,11 +207,16 @@ public class DiagnosticTests
             Assert.Equal("tool_error", errorResultCall.Tags.Single(t => t.Key == "error.type").Value);
         }
 
-        // Exceptions that aren't McpProtocolException: the exception message must not be copied into the status.
+        // Exceptions that aren't McpException: the exception message must not be copied into the status.
         var listPromptsServer = Assert.Single(activities, a => a.DisplayName == "prompts/list" && a.Kind == ActivityKind.Server);
         Assert.Equal(ActivityStatusCode.Error, listPromptsServer.Status);
         Assert.Null(listPromptsServer.StatusDescription);
         Assert.Equal(typeof(InvalidOperationException).FullName, listPromptsServer.Tags.Single(t => t.Key == "error.type").Value);
+
+        // McpException: its message is sent as the JSON-RPC error message, so it is kept.
+        var listResourcesServer = Assert.Single(activities, a => a.DisplayName == "resources/list" && a.Kind == ActivityKind.Server);
+        Assert.Equal(ActivityStatusCode.Error, listResourcesServer.Status);
+        Assert.Equal("visible mcp error", listResourcesServer.StatusDescription);
 
         // McpProtocolException: the message is the JSON-RPC error message, which is kept.
         var doesNotExistServer = Assert.Single(activities, a => a.DisplayName == "tools/call does-not-exist" && a.Kind == ActivityKind.Server);
@@ -293,6 +300,7 @@ public class DiagnosticTests
                 Handlers = new()
                 {
                     ListPromptsHandler = (request, ct) => throw new InvalidOperationException("secret exception message"),
+                    ListResourcesHandler = (request, ct) => throw new McpException("visible mcp error"),
                 },
             }))
         {
