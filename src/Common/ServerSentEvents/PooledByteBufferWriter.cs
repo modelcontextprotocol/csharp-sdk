@@ -28,6 +28,7 @@ internal sealed class PooledByteBufferWriter : IBufferWriter<byte>, IDisposable
     }
 
     public ReadOnlyMemory<byte> WrittenMemory => _buffer.ActiveMemory;
+    public Span<byte> WrittenSpan => _buffer.ActiveSpan;
     public int Capacity => _buffer.Capacity;
     public int WrittenCount => _buffer.ActiveLength;
     public void Reset() => _buffer.Discard(_buffer.ActiveLength);
