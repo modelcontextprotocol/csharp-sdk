@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ModelContextProtocol.Authentication;
 
 /// <summary>
@@ -21,17 +23,20 @@ internal sealed class JwtBearerAccessTokenResponse
     /// Gets or sets the lifetime in seconds of the access token.
     /// </summary>
     [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ExpiresIn { get; set; }
 
     /// <summary>
     /// Gets or sets the refresh token.
     /// </summary>
     [System.Text.Json.Serialization.JsonPropertyName("refresh_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RefreshToken { get; set; }
 
     /// <summary>
     /// Gets or sets the scope of the access token.
     /// </summary>
     [System.Text.Json.Serialization.JsonPropertyName("scope")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Scope { get; set; }
 }

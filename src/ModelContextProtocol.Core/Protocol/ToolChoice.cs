@@ -21,6 +21,7 @@ public sealed class ToolChoice
     /// </list>
     /// </remarks>
     [JsonPropertyName("mode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Mode { get; set; }
 
     /// <summary>The mode value "auto".</summary>

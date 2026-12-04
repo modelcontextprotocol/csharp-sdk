@@ -76,5 +76,6 @@ public sealed class InitializeResult : Result
     /// </para>
     /// </remarks>
     [JsonPropertyName("instructions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Instructions { get; set; }
 }

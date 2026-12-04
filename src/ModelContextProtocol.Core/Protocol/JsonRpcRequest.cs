@@ -26,6 +26,7 @@ public sealed class JsonRpcRequest : JsonRpcMessageWithId
     /// Gets or sets optional parameters for the method.
     /// </summary>
     [JsonPropertyName("params")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonNode? Params { get; set; }
 
     internal JsonRpcRequest WithId(RequestId id)
