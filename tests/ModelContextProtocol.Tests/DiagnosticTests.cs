@@ -227,6 +227,48 @@ public class DiagnosticTests
     }
 
     [Fact]
+    public async Task Session_HttpTransportFailure_DoesNotCopyResponseBodyIntoClientSpanStatus()
+    {
+        // HTTP client transports throw HttpRequestException with the response body in the message when a POST fails.
+        // That message must not end up in the client span's status description.
+        var activities = new List<Activity>();
+
+        using (var tracerProvider = OpenTelemetry.Sdk.CreateTracerProviderBuilder()
+            .AddSource("Experimental.ModelContextProtocol")
+            .AddInMemoryExporter(activities)
+            .Build())
+        {
+            Pipe clientToServerPipe = new(), serverToClientPipe = new();
+            StreamServerTransport serverTransport = new(clientToServerPipe.Reader.AsStream(), serverToClientPipe.Writer.AsStream());
+            StreamClientTransport innerTransport = new(clientToServerPipe.Writer.AsStream(), serverToClientPipe.Reader.AsStream());
+            var clientTransport = new FailingPostClientTransport(innerTransport, RequestMethods.PromptsList);
+
+            Task serverTask;
+
+            await using (McpServer server = McpServer.Create(serverTransport, new()))
+            {
+                serverTask = server.RunAsync(TestContext.Current.CancellationToken);
+
+                await using (McpClient client = await TestMcpClient.CreateAsync(
+                    clientTransport,
+                    cancellationToken: TestContext.Current.CancellationToken))
+                {
+                    await Assert.ThrowsAsync<HttpRequestException>(async () =>
+                        await client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken));
+                }
+            }
+
+            await serverTask;
+        }
+
+        var clientSpan = Assert.Single(activities, a => a.DisplayName == "prompts/list" && a.Kind == ActivityKind.Client);
+        Assert.Equal(ActivityStatusCode.Error, clientSpan.Status);
+        Assert.Null(clientSpan.StatusDescription);
+        Assert.Equal(typeof(HttpRequestException).FullName, clientSpan.Tags.Single(t => t.Key == "error.type").Value);
+        Assert.DoesNotContain(activities, a => a.StatusDescription?.Contains("secret") is true);
+    }
+
+    [Fact]
     public async Task Session_McpAttributesAddedToOuterExecuteToolActivity()
     {
         // This test simulates the scenario where FunctionInvokingChatClient creates an outer
@@ -331,6 +373,28 @@ public class DiagnosticTests
         {
             throw new Xunit.Sdk.XunitException(failureMessage ?? $"Condition was not met within {timeoutMs}ms.");
         }
+    }
+}
+
+/// <summary>Wraps a client transport and fails sends of a given request method with an HttpRequestException carrying a response body.</summary>
+file sealed class FailingPostClientTransport(IClientTransport inner, string failingMethod) : IClientTransport
+{
+    public string Name => inner.Name;
+
+    public async Task<ITransport> ConnectAsync(CancellationToken cancellationToken = default) =>
+        new FailingPostTransport(await inner.ConnectAsync(cancellationToken), failingMethod);
+
+    private sealed class FailingPostTransport(ITransport inner, string failingMethod) : ITransport
+    {
+        public string? SessionId => inner.SessionId;
+        public System.Threading.Channels.ChannelReader<JsonRpcMessage> MessageReader => inner.MessageReader;
+
+        public Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default) =>
+            message is JsonRpcRequest request && request.Method == failingMethod
+                ? throw new HttpRequestException("secret response body", null, System.Net.HttpStatusCode.InternalServerError)
+                : inner.SendMessageAsync(message, cancellationToken);
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }
 
