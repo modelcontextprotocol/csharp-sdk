@@ -52,6 +52,7 @@ public sealed class CreateMessageResult : Result
     /// This field is an open string to allow for provider-specific stop reasons.
     /// </remarks>
     [JsonPropertyName("stopReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StopReason { get; set; }
 
     /// <summary>
