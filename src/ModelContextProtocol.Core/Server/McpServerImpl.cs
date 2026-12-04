@@ -230,7 +230,15 @@ internal sealed partial class McpServerImpl : McpServer
             return;
         }
 
-        JsonObject? meta = request.Params is JsonObject paramsObj ? paramsObj["_meta"] as JsonObject : null;
+        JsonObject? meta;
+        try
+        {
+            meta = request.Params is JsonObject paramsObj ? paramsObj["_meta"] as JsonObject : null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new McpProtocolException($"Invalid request parameters: {ex.Message}", ex, McpErrorCode.InvalidParams);
+        }
         // An unreadable value cannot select a protocol; only the modern path requires a usable version.
         string? metadataProtocolVersion =
             meta?[MetaKeys.ProtocolVersion] is JsonValue value && value.TryGetValue(out string? version) ? version : null;
@@ -2315,12 +2323,20 @@ internal sealed partial class McpServerImpl : McpServer
     /// </summary>
     private static InputRequiredResult? GetReturnedInputRequiredResult(JsonNode? result)
     {
-        if (result is JsonObject resultObject &&
-            resultObject.TryGetPropertyValue("resultType", out var resultTypeNode) &&
-            resultTypeNode?.GetValueKind() == JsonValueKind.String &&
-            resultTypeNode.GetValue<string>() == "input_required")
+        try
         {
-            return JsonSerializer.Deserialize(result, McpJsonUtilities.JsonContext.Default.InputRequiredResult);
+            if (result is JsonObject resultObject &&
+                resultObject.TryGetPropertyValue("resultType", out var resultTypeNode) &&
+                resultTypeNode is JsonValue resultTypeValue &&
+                resultTypeValue.TryGetValue(out string? resultType) &&
+                resultType == "input_required")
+            {
+                return JsonSerializer.Deserialize(result, McpJsonUtilities.JsonContext.Default.InputRequiredResult);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Treat an unreadable resultType or property name as not an InputRequiredResult.
         }
 
         return null;
@@ -2353,12 +2369,25 @@ internal sealed partial class McpServerImpl : McpServer
         _requestHandlers[method] = async (request, cancellationToken) =>
         {
             // Check for MRTR retry: if requestState is present, look up the continuation.
-            if (request.Params is JsonObject paramsObj &&
-                paramsObj.TryGetPropertyValue("requestState", out var requestStateNode) &&
-                requestStateNode?.GetValueKind() == JsonValueKind.String &&
-                requestStateNode.GetValue<string>() is { } requestState)
+            if (request.Params is JsonObject paramsObj)
             {
-                if (_mrtrContinuations.TryRemove(requestState, out var existingContinuation))
+                string? requestState;
+                try
+                {
+                    requestState =
+                        paramsObj.TryGetPropertyValue("requestState", out var requestStateNode) &&
+                        requestStateNode is JsonValue requestStateValue &&
+                        requestStateValue.TryGetValue(out string? state)
+                            ? state
+                            : null;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new McpProtocolException($"Invalid request parameters: {ex.Message}", ex, McpErrorCode.InvalidParams);
+                }
+
+                if (requestState is not null &&
+                    _mrtrContinuations.TryRemove(requestState, out var existingContinuation))
                 {
                     // Implicit MRTR retry: resume the suspended handler with client responses.
                     IDictionary<string, InputResponse>? inputResponses = null;
