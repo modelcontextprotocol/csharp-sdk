@@ -1,8 +1,10 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using ModelContextProtocol.Tests.Utils;
 using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json;
@@ -58,16 +60,31 @@ public class McpServerBuilderExtensionsTransportsTests
         Assert.Equal(1234, serviceProvider.GetRequiredService<IOptions<StreamServerTransportOptions>>().Value.MaxMessageSize);
     }
 
-    [Fact]
-    public async Task WithStreamServerTransport_With_Options_Applies_MaxMessageSize()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithStreamServerTransport_Applies_MaxMessageSize_And_Logs(bool useOptionsOverload)
     {
         Pipe clientToServerPipe = new(), serverToClientPipe = new();
+        var loggerProvider = new MockLoggerProvider();
 
         var services = new ServiceCollection();
-        services.AddMcpServer().WithStreamServerTransport(
-            clientToServerPipe.Reader.AsStream(),
-            serverToClientPipe.Writer.AsStream(),
-            options => options.MaxMessageSize = 64);
+        services.AddLogging(logging => logging.AddProvider(loggerProvider));
+        if (useOptionsOverload)
+        {
+            services.AddMcpServer().WithStreamServerTransport(
+                clientToServerPipe.Reader.AsStream(),
+                serverToClientPipe.Writer.AsStream(),
+                options => options.MaxMessageSize = 64);
+        }
+        else
+        {
+            // The overload without options still reads options configured elsewhere, as WithStdioServerTransport() does.
+            services.Configure<StreamServerTransportOptions>(options => options.MaxMessageSize = 64);
+            services.AddMcpServer().WithStreamServerTransport(
+                clientToServerPipe.Reader.AsStream(),
+                serverToClientPipe.Writer.AsStream());
+        }
 
         await using var serviceProvider = services.BuildServiceProvider();
         _ = serviceProvider.GetRequiredService<ITransport>();
@@ -85,6 +102,10 @@ public class McpServerBuilderExtensionsTransportsTests
         var error = Assert.IsType<JsonRpcError>(JsonSerializer.Deserialize<JsonRpcMessage>(responseLine!, McpJsonUtilities.DefaultOptions));
         Assert.Equal(new RequestId(3), error.Id);
         Assert.Equal((int)McpErrorCode.InvalidRequest, error.Error.Code);
+
+        // The transport gets the registered logger factory, so the discarded message is logged.
+        Assert.Contains(loggerProvider.LogMessages, m =>
+            m.LogLevel == LogLevel.Warning && m.Message.Contains("exceeds the maximum message size of 64 bytes"));
 
         clientToServerPipe.Writer.Complete();
     }

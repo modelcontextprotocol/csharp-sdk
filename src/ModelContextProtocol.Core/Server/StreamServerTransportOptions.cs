@@ -3,7 +3,7 @@ namespace ModelContextProtocol.Server;
 /// <summary>
 /// Provides options for <see cref="StreamServerTransport"/> and <see cref="StdioServerTransport"/>.
 /// </summary>
-public class StreamServerTransportOptions
+public sealed class StreamServerTransportOptions
 {
     private long? _maxMessageSize;
 
@@ -11,8 +11,9 @@ public class StreamServerTransportOptions
     /// Gets or sets the maximum size, in bytes, of a single incoming JSON-RPC message.
     /// </summary>
     /// <value>
-    /// The maximum number of UTF-8 bytes in one newline-delimited message, not counting the newline,
-    /// or <see langword="null"/> for no limit. The default is <see langword="null"/>.
+    /// The maximum number of UTF-8 bytes in one newline-delimited message, not counting its line ending
+    /// (<c>\n</c> or <c>\r\n</c>) or a UTF-8 byte order mark at the start of the stream, or
+    /// <see langword="null"/> for no limit. The default is <see langword="null"/>.
     /// </value>
     /// <exception cref="ArgumentOutOfRangeException">The value is zero or negative.</exception>
     /// <remarks>

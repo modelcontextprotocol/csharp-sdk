@@ -152,6 +152,80 @@ public class StreamServerTransportMaxMessageSizeTests(ITestOutputHelper testOutp
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    public async Task Message_At_The_Limit_With_CrLf_Is_Accepted(int chunkSize)
+    {
+        const string AtLimit = """{"jsonrpc":"2.0","id":1,"method":"ping"}""";
+        const string OverLimit = """{"jsonrpc":"2.0","id":22,"method":"ping"}""";
+        int limit = Encoding.UTF8.GetByteCount(AtLimit);
+
+        await using var harness = new TransportHarness(limit, LoggerFactory);
+
+        // The \r of a \r\n line ending does not count toward the limit, even when it arrives
+        // before its \n in a separate read.
+        await harness.WriteAsync(AtLimit + "\r\n" + OverLimit + "\r\n", chunkSize);
+
+        var accepted = Assert.IsType<JsonRpcRequest>(await harness.ReadMessageAsync());
+        Assert.Equal(new RequestId(1), accepted.Id);
+
+        var error = Assert.IsType<JsonRpcError>(await harness.ReadOutputAsync());
+        Assert.Equal(new RequestId(22), error.Id);
+        Assert.Equal((int)McpErrorCode.InvalidRequest, error.Error.Code);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    public async Task Byte_Order_Mark_Does_Not_Hide_The_Id_Of_An_Oversized_Request(int chunkSize)
+    {
+        string oversized = $$$"""{"jsonrpc":"2.0","method":"tools/call","params":{"text":"{{{s_largeValue}}}"},"id":"bom-1"}""";
+
+        await using var harness = new TransportHarness(MaxMessageSize, LoggerFactory);
+
+        await harness.WriteAsync("\uFEFF" + oversized + "\n", chunkSize);
+
+        var error = Assert.IsType<JsonRpcError>(await harness.ReadOutputAsync());
+        Assert.Equal("bom-1", error.Id.ToString());
+        Assert.Equal((int)McpErrorCode.InvalidRequest, error.Error.Code);
+    }
+
+    [Fact]
+    public async Task Byte_Order_Mark_Does_Not_Count_Toward_The_Limit()
+    {
+        const string AtLimit = """{"jsonrpc":"2.0","id":1,"method":"ping"}""";
+
+        await using var harness = new TransportHarness(Encoding.UTF8.GetByteCount(AtLimit), LoggerFactory);
+
+        await harness.WriteAsync("\uFEFF" + AtLimit + "\n");
+
+        var accepted = Assert.IsType<JsonRpcRequest>(await harness.ReadMessageAsync());
+        Assert.Equal(new RequestId(1), accepted.Id);
+    }
+
+    [Theory]
+    [InlineData(4099, null)]
+    [InlineData(int.MaxValue, null)]
+    [InlineData(4099, 1024 * 1024)]
+    [InlineData(int.MaxValue, 1024 * 1024)]
+    public async Task Message_Spanning_Several_Pipe_Segments_Is_Accepted(int chunkSize, int? maxMessageSize)
+    {
+        // About 300 KB, several times the 64 KiB read buffer, made mostly of 2-, 3- and 4-byte UTF-8
+        // characters, so segment and chunk boundaries fall inside characters.
+        string value = string.Concat(Enumerable.Repeat("a\u017C\u20AC\U0001F600", 30_000));
+        string message = $$$"""{"jsonrpc":"2.0","method":"tools/call","params":{"text":"{{{value}}}"},"id":"big"}""";
+        Assert.True(Encoding.UTF8.GetByteCount(message) > 4 * 64 * 1024);
+
+        await using var harness = new TransportHarness(maxMessageSize, LoggerFactory);
+
+        await harness.WriteAsync(message + "\n", chunkSize);
+
+        var request = Assert.IsType<JsonRpcRequest>(await harness.ReadMessageAsync());
+        Assert.Equal("big", request.Id.ToString());
+        Assert.Equal(value, request.Params?["text"]?.GetValue<string>());
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     public void MaxMessageSize_Must_Be_Positive(long value)

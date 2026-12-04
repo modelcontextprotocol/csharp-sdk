@@ -223,6 +223,12 @@ public partial class StreamServerTransport : TransportBase
         bool isCompleted,
         List<(JsonRpcMessage Message, bool SendToPeer)> messages)
     {
+        if (_atStreamStart && !TrySkipUtf8Bom(ref buffer, isCompleted))
+        {
+            // The input so far could still be the start of a byte order mark; wait for more.
+            return buffer.Start;
+        }
+
         while (buffer.Slice(_searchedLength).PositionOf((byte)'\n') is SequencePosition newline)
         {
             ReadOnlySequence<byte> line = buffer.Slice(0, newline);
@@ -235,7 +241,7 @@ public partial class StreamServerTransport : TransportBase
                 ContinueDiscarding(line);
                 EndDiscarding(messages);
             }
-            else if (line.Length > _maxMessageSize)
+            else if (GetMessageLength(line) > _maxMessageSize)
             {
                 // The whole oversized message arrived in this read.
                 StartDiscarding(line);
@@ -259,7 +265,7 @@ public partial class StreamServerTransport : TransportBase
             return buffer.End;
         }
 
-        if (buffer.Length > _maxMessageSize)
+        if (GetMessageLength(buffer) > _maxMessageSize)
         {
             StartDiscarding(buffer);
             if (isCompleted)
@@ -287,16 +293,6 @@ public partial class StreamServerTransport : TransportBase
 
     private void ProcessLine(ReadOnlySequence<byte> line, List<(JsonRpcMessage Message, bool SendToPeer)> messages)
     {
-        if (_atStreamStart)
-        {
-            // Skip a UTF-8 byte order mark at the start of the stream, as StreamReader did.
-            _atStreamStart = false;
-            if (StartsWithUtf8Bom(line))
-            {
-                line = line.Slice(3);
-            }
-        }
-
         if (IsWhiteSpace(line))
         {
             return;
@@ -352,7 +348,6 @@ public partial class StreamServerTransport : TransportBase
     {
         // Nothing of the line is kept in the pipe from here on, so there is nothing already searched.
         _searchedLength = 0;
-        _atStreamStart = false;
         _discarding = true;
         _discardedLength = 0;
         _discardScanner ??= new JsonRpcFrameScanner();
@@ -494,16 +489,61 @@ public partial class StreamServerTransport : TransportBase
         return false;
     }
 
-    private static bool StartsWithUtf8Bom(in ReadOnlySequence<byte> line)
+    /// <summary>
+    /// Skips a UTF-8 byte order mark at the start of the stream, as <see cref="StreamReader"/> did.
+    /// </summary>
+    /// <returns>
+    /// <see langword="false"/> if the input so far is a proper prefix of a byte order mark and more input is
+    /// needed to decide; otherwise, <see langword="true"/>.
+    /// </returns>
+    private bool TrySkipUtf8Bom(ref ReadOnlySequence<byte> buffer, bool isCompleted)
     {
-        if (line.Length < 3)
-        {
-            return false;
-        }
+        ReadOnlySpan<byte> bom = Utf8Bom;
+        int available = (int)Math.Min(buffer.Length, bom.Length);
 
         Span<byte> start = stackalloc byte[3];
-        line.Slice(0, 3).CopyTo(start);
-        return start.SequenceEqual("﻿"u8);
+        buffer.Slice(0, available).CopyTo(start);
+        if (!start.Slice(0, available).SequenceEqual(bom.Slice(0, available)))
+        {
+            _atStreamStart = false;
+            return true;
+        }
+
+        if (available < bom.Length)
+        {
+            if (!isCompleted)
+            {
+                return false;
+            }
+
+            // The stream ended inside what could have been a byte order mark; leave those bytes as they are.
+            _atStreamStart = false;
+            return true;
+        }
+
+        buffer = buffer.Slice(bom.Length);
+        _atStreamStart = false;
+        return true;
+    }
+
+    private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
+
+    /// <summary>
+    /// Gets the size of a message for the <see cref="StreamServerTransportOptions.MaxMessageSize"/> check:
+    /// the length of the line without a trailing <c>\r</c>, which belongs to a <c>\r\n</c> line ending.
+    /// </summary>
+    /// <remarks>
+    /// For an incomplete line, a trailing <c>\r</c> may be followed by the <c>\n</c> in the next read, so it
+    /// is not counted either. Outside a JSON string it can only be whitespace, and inside one it is invalid.
+    /// </remarks>
+    private static long GetMessageLength(in ReadOnlySequence<byte> line)
+    {
+        if (line.IsEmpty)
+        {
+            return 0;
+        }
+
+        return line.Slice(line.Length - 1).First.Span[0] == (byte)'\r' ? line.Length - 1 : line.Length;
     }
 
     private static bool IsWhiteSpace(in ReadOnlySequence<byte> line)

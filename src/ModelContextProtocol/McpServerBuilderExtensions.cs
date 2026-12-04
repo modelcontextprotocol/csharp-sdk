@@ -1045,9 +1045,7 @@ public static partial class McpServerBuilderExtensions
         Throw.IfNull(inputStream);
         Throw.IfNull(outputStream);
 
-        AddSingleSessionServerDependencies(builder.Services);
-        builder.Services.AddSingleton<ITransport>(new StreamServerTransport(inputStream, outputStream));
-
+        AddStreamServerTransport(builder.Services, inputStream, outputStream);
         return builder;
     }
 
@@ -1075,15 +1073,19 @@ public static partial class McpServerBuilderExtensions
         Throw.IfNull(configureOptions);
 
         builder.Services.Configure(configureOptions);
-
-        AddSingleSessionServerDependencies(builder.Services);
-        builder.Services.AddSingleton<ITransport>(sp =>
-        {
-            var transportOptions = sp.GetRequiredService<IOptions<StreamServerTransportOptions>>();
-            return new StreamServerTransport(inputStream, outputStream, serverName: null, loggerFactory: null, transportOptions.Value);
-        });
-
+        AddStreamServerTransport(builder.Services, inputStream, outputStream);
         return builder;
+    }
+
+    private static void AddStreamServerTransport(IServiceCollection services, Stream inputStream, Stream outputStream)
+    {
+        AddSingleSessionServerDependencies(services);
+        services.AddSingleton<ITransport>(sp =>
+        {
+            var transportOptions = sp.GetService<IOptions<StreamServerTransportOptions>>();
+            var loggerFactory = sp.GetService<ILoggerFactory>();
+            return new StreamServerTransport(inputStream, outputStream, serverName: null, loggerFactory, transportOptions?.Value);
+        });
     }
 
     private static void AddSingleSessionServerDependencies(IServiceCollection services)
