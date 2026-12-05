@@ -547,4 +547,38 @@ public class McpServerPromptTests
 
         Assert.Null(prompt.ProtocolPrompt.Icons);
     }
+
+    [Fact]
+    public void Create_DoesNotRootServiceProvider()
+    {
+        var (weakRef, item) = CreateWithServiceProvider();
+
+        for (int i = 0; i < 5 && weakRef.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+
+        Assert.False(weakRef.IsAlive);
+        GC.KeepAlive(item);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static (WeakReference, McpServerPrompt) CreateWithServiceProvider()
+    {
+        ServiceCollection sc = new();
+        sc.AddSingleton<LeakTestService>();
+        ServiceProvider services = sc.BuildServiceProvider();
+
+        McpServerPrompt item = McpServerPrompt.Create(
+            (LeakTestService svc) => "result",
+            new() { Services = services });
+
+        var weakRef = new WeakReference(services);
+        services.Dispose();
+        return (weakRef, item);
+    }
+
+    private sealed class LeakTestService;
 }

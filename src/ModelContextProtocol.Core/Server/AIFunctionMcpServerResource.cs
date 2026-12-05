@@ -76,8 +76,12 @@ internal sealed class AIFunctionMcpServerResource : McpServerResource
     }
 
     private static AIFunctionFactoryOptions CreateAIFunctionFactoryOptions(
-        MethodInfo method, McpServerResourceCreateOptions? options) =>
-        new()
+        MethodInfo method, McpServerResourceCreateOptions? options)
+    {
+        // Precompute the service-bound parameter types so the long-lived factory options don't capture options.Services.
+        HashSet<Type>? serviceParameterTypes = AIFunctionMcpServerTool.GetServiceParameterTypes(method, options?.Services);
+
+        return new()
         {
             Name = options?.Name ?? method.GetCustomAttribute<McpServerResourceAttribute>()?.Name ?? AIFunctionMcpServerTool.DeriveName(method),
             Description = options?.Description,
@@ -87,8 +91,7 @@ internal sealed class AIFunctionMcpServerResource : McpServerResource
             ConfigureParameterBinding = pi =>
             {
                 if (RequestServiceProvider<ReadResourceRequestParams>.IsAugmentedWith(pi.ParameterType) ||
-                    (options?.Services?.GetService<IServiceProviderIsService>() is { } ispis &&
-                     ispis.IsService(pi.ParameterType)))
+                    serviceParameterTypes?.Contains(pi.ParameterType) is true)
                 {
                     return new()
                     {
@@ -140,6 +143,7 @@ internal sealed class AIFunctionMcpServerResource : McpServerResource
                 return default;
             },
         };
+    }
 
     private static readonly ConcurrentDictionary<Type, Func<string, object?>> s_convertersCache = [];
 
