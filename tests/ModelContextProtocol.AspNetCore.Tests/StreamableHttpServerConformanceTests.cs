@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Net.Http.Headers;
@@ -873,6 +874,55 @@ public class StreamableHttpServerConformanceTests(ITestOutputHelper outputHelper
         while (statusCode != HttpStatusCode.NotFound && DateTime.UtcNow < deadline);
 
         Assert.Equal(HttpStatusCode.NotFound, statusCode);
+    }
+
+    [Fact]
+    public async Task DeletingSessions_WhileIdleSessionsArePruned_DoesNotStopApplication()
+    {
+        var fakeTimeProvider = new FakeTimeProvider();
+        Builder.Services.AddMcpServer().WithHttpTransport(options => options.TimeProvider = fakeTimeProvider);
+
+        await StartAsync();
+        var appStopping = _app!.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+
+        // Pruning used to read a session's disposed CancellationTokenSource when a DELETE disposed the
+        // session mid-enumeration. The ObjectDisposedException ended IdleTrackingBackgroundService, which
+        // stops the host. Tick the pruning timer as fast as possible while clients create and delete sessions.
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken, appStopping);
+        cts.CancelAfter(TimeSpan.FromSeconds(3));
+
+        var ticker = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                fakeTimeProvider.Advance(TimeSpan.FromSeconds(5));
+                await Task.Yield();
+            }
+        }, TestContext.Current.CancellationToken);
+
+        var clients = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+        {
+            try
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    using var initResponse = await HttpClient.PostAsync("", JsonContent(InitializeRequest), cts.Token);
+                    var sessionId = Assert.Single(initResponse.Headers.GetValues("mcp-session-id"));
+
+                    using var delete = new HttpRequestMessage(HttpMethod.Delete, "");
+                    delete.Headers.Add("mcp-session-id", sessionId);
+                    using var deleteResponse = await HttpClient.SendAsync(delete, cts.Token);
+                }
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+            }
+        }, TestContext.Current.CancellationToken)).ToArray();
+
+        await Task.WhenAll(clients);
+        await ticker;
+
+        Assert.False(appStopping.IsCancellationRequested, "IdleTrackingBackgroundService stopped the application.");
     }
 
     [Fact]
