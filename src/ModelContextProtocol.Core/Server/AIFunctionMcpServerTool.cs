@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Numerics;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -84,20 +85,51 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             returnType.IsAssignableFrom(typeof(CallToolResult)) ? null : false;
     }
 
-    private static readonly AIJsonSchemaCreateOptions s_defaultSchemaOptions = new()
+    /// <summary>
+    /// Marks a schema as <c>integer</c> when it describes a <see cref="BigInteger"/>, for a tool
+    /// whose serializer options carry <see cref="BigIntegerJsonConverter"/> (see
+    /// <see cref="CreateSchemaOptions"/>), so that the schema agrees with the wire format. A
+    /// nullable <see cref="BigInteger"/> is one too.
+    /// </summary>
+    private static readonly Func<AIJsonSchemaCreateContext, JsonNode, JsonNode> s_bigIntegerSchemaTransform = static (context, schema) =>
     {
-        TransformSchemaNode = static (context, schema) =>
+        Type described = Nullable.GetUnderlyingType(context.TypeInfo.Type) ?? context.TypeInfo.Type;
+        if (described == typeof(BigInteger))
         {
-            if (context.TypeInfo.Converter is BigIntegerJsonConverter)
-            {
-                JsonObject integerSchema = schema as JsonObject ?? new();
-                integerSchema["type"] = "integer";
-                return integerSchema;
-            }
+            JsonObject integerSchema = schema as JsonObject ?? new();
+            integerSchema["type"] = "integer";
+            return integerSchema;
+        }
 
-            return schema;
-        },
+        return schema;
     };
+
+    /// <summary>
+    /// Builds the schema options for a tool whose effective serializer options are
+    /// <paramref name="serializerOptions"/>: the caller's own options, with
+    /// <see cref="s_bigIntegerSchemaTransform"/> composed after the caller's transform when those
+    /// options carry <see cref="BigIntegerJsonConverter"/>. Without that converter the wire format
+    /// is not the one the transform describes, so the caller's options stand as given.
+    /// </summary>
+    private static AIJsonSchemaCreateOptions? CreateSchemaOptions(
+        JsonSerializerOptions? serializerOptions, AIJsonSchemaCreateOptions? callerOptions)
+    {
+        if (serializerOptions?.Converters.OfType<BigIntegerJsonConverter>().Any() is not true)
+        {
+            return callerOptions;
+        }
+
+        return new()
+        {
+            IncludeParameter = callerOptions?.IncludeParameter,
+            IncludeSchemaKeyword = callerOptions?.IncludeSchemaKeyword ?? false,
+            ParameterDescriptionProvider = callerOptions?.ParameterDescriptionProvider,
+            TransformOptions = callerOptions?.TransformOptions,
+            TransformSchemaNode = callerOptions?.TransformSchemaNode is { } callerTransform
+                ? (context, schema) => s_bigIntegerSchemaTransform(context, callerTransform(context, schema))
+                : s_bigIntegerSchemaTransform,
+        };
+    }
 
     private static AIFunctionFactoryOptions CreateAIFunctionFactoryOptions(
         MethodInfo method, McpServerToolCreateOptions? options) =>
@@ -107,7 +139,8 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             Description = options?.Description,
             MarshalResult = static (result, _, cancellationToken) => new ValueTask<object?>(result),
             SerializerOptions = options?.SerializerOptions ?? McpJsonUtilities.DefaultOptions,
-            JsonSchemaCreateOptions = options?.SchemaCreateOptions ?? s_defaultSchemaOptions,
+            JsonSchemaCreateOptions = CreateSchemaOptions(
+                options?.SerializerOptions ?? McpJsonUtilities.DefaultOptions, options?.SchemaCreateOptions),
             ConfigureParameterBinding = pi =>
             {
                 if (RequestServiceProvider<CallToolRequestParams>.IsAugmentedWith(pi.ParameterType) ||
@@ -232,7 +265,8 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             {
                 newOptions.OutputSchema ??= AIJsonUtilities.CreateJsonSchema(outputSchemaType,
                     serializerOptions: newOptions.SerializerOptions ?? McpJsonUtilities.DefaultOptions,
-                    inferenceOptions: newOptions.SchemaCreateOptions ?? s_defaultSchemaOptions);
+                    inferenceOptions: CreateSchemaOptions(
+                        newOptions.SerializerOptions ?? McpJsonUtilities.DefaultOptions, newOptions.SchemaCreateOptions));
             }
         }
 

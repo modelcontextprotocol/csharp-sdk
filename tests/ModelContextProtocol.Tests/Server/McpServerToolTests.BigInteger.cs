@@ -3,6 +3,8 @@ using ModelContextProtocol.Server;
 using Moq;
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 
 namespace ModelContextProtocol.Tests.Server;
 
@@ -45,5 +47,80 @@ public partial class McpServerToolTests
         string expected = json.Trim('"');
         Assert.Equal(expected, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
         Assert.Equal(expected, result.StructuredContent!.Value.GetProperty("result").GetRawText());
+    }
+
+    [Theory]
+    [InlineData("354224848179261915075", "354224848179261915075")]
+    [InlineData("null", "was null")]
+    public async Task NullableBigIntegerParameterGetsTheIntegerSchemaAndBindsNull(string json, string expected)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        var tool = McpServerTool.Create(
+            (BigInteger? value) => value?.ToString() ?? "was null",
+            new() { UseStructuredContent = true });
+        var server = new Mock<McpServer>();
+
+        Assert.Equal("integer", tool.ProtocolTool.InputSchema.GetProperty("properties").GetProperty("value").GetProperty("type").GetString());
+        var result = await tool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(
+                server.Object, CreateTestJsonRpcRequest(), new()
+                {
+                    Name = tool.ProtocolTool.Name,
+                    Arguments = new Dictionary<string, JsonElement> { ["value"] = document.RootElement },
+                }),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Fact]
+    public async Task BigIntegerKeepsTheIntegerSchemaWithTheCallersOwnSchemaOptions()
+    {
+        // A caller's transform runs first, so it sees the permissive `true` the exporter gives a
+        // type a custom converter owns; the integer schema is then applied on top of its result.
+        JsonNode? seenByCaller = null;
+        Type? seenType = null;
+        var tool = McpServerTool.Create(
+            (BigInteger value) => value,
+            new()
+            {
+                UseStructuredContent = true,
+                SchemaCreateOptions = new()
+                {
+                    TransformSchemaNode = (context, schema) =>
+                    {
+                        seenType = context.TypeInfo.Type;
+                        seenByCaller = schema;
+                        return schema;
+                    },
+                },
+            });
+
+        var parameter = tool.ProtocolTool.InputSchema.GetProperty("properties").GetProperty("value");
+        Assert.Equal(typeof(BigInteger), seenType);
+        Assert.NotNull(seenByCaller);
+        Assert.Equal("integer", parameter.GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task BigIntegerLeavesTheSchemaAloneWhenTheSerializerHasNoBigIntegerConverter()
+    {
+        // A serializer without the converter does not write the wire format the integer schema
+        // describes, so the schema must not claim it: the type keeps the shape the exporter gives
+        // a struct it can introspect, which is an object of its properties.
+        var tool = McpServerTool.Create(
+            (BigInteger value) => value,
+            new()
+            {
+                UseStructuredContent = true,
+                SerializerOptions = new JsonSerializerOptions
+                {
+                    TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+                },
+            });
+
+        var parameter = tool.ProtocolTool.InputSchema.GetProperty("properties").GetProperty("value");
+        Assert.Equal("object", parameter.GetProperty("type").GetString());
+        Assert.True(parameter.GetProperty("properties").TryGetProperty("IsPowerOfTwo", out _));
     }
 }
