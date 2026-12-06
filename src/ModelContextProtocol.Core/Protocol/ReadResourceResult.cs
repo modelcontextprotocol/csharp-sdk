@@ -24,10 +24,12 @@ public sealed class ReadResourceResult : Result, ICacheableResult
     /// <inheritdoc />
     [JsonPropertyName("ttlMs")]
     [JsonConverter(typeof(TimeSpanMillisecondsConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TimeSpan? TimeToLive { get; set; }
 
     /// <inheritdoc />
     [JsonPropertyName("cacheScope")]
     [JsonConverter(typeof(CacheScopeConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CacheScope? CacheScope { get; set; }
 }

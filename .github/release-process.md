@@ -24,6 +24,13 @@ Review the PR, request changes if needed, and merge when ready.
 
 ## 3. Publish the release
 
+NuGet.org publishing uses [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing).
+Configure a policy for repository owner `modelcontextprotocol`, repository `csharp-sdk`, and workflow
+file `release.yml`, with no environment and permission to publish all SDK packages. Set the
+`NUGET_USER` GitHub Actions secret to the NuGet.org profile name of the policy creator, not their
+email address. For an organization-owned policy, use the creator's individual profile, not the
+organization name.
+
 After the prepare-release PR is merged, invoke the `publish-release` skill. The skill checks for any late-arriving PRs that could affect the release, refreshes the release notes, re-runs the README content checklist (confirming package closure, badge style, and release-notes link), and creates a **draft** GitHub release.
 
 Review the draft release on GitHub, check 'Set as a pre-release' if appropriate, and click 'Publish release'.
