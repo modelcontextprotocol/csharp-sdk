@@ -64,6 +64,7 @@ public abstract class ContentBlock
     /// and the priority level of the content. Clients can use this information to filter or prioritize content for different roles.
     /// </remarks>
     [JsonPropertyName("annotations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Annotations? Annotations { get; set; }
 
     /// <summary>
@@ -73,6 +74,7 @@ public abstract class ContentBlock
     /// Implementations must not make assumptions about its contents.
     /// </remarks>
     [JsonPropertyName("_meta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Meta { get; set; }
 
     /// <summary>
@@ -89,6 +91,13 @@ public abstract class ContentBlock
 
         private static JsonTypeInfo<T> GetNestedTypeInfo<T>(JsonSerializerOptions options)
         {
+            // Options bound to the SDK context already resolve the nested types, and System.Text.Json
+            // doesn't allow chaining a resolver into options that are already bound to it.
+            if (ReferenceEquals(options.TypeInfoResolver, McpJsonUtilities.JsonContext.Default))
+            {
+                return options.GetTypeInfo<T>();
+            }
+
             // JsonSerializer freezes options, but direct converter callers may still change them.
             JsonSerializerOptions nestedOptions = options.IsReadOnly
                 ? s_nestedOptions.GetValue(options, CreateNestedOptions)
@@ -733,6 +742,7 @@ public sealed class ResourceLinkBlock : ContentBlock
     /// If not provided, <see cref="Name"/> can be used for display.
     /// </remarks>
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <summary>
@@ -752,6 +762,7 @@ public sealed class ResourceLinkBlock : ContentBlock
     /// </para>
     /// </remarks>
     [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; set; }
 
     /// <summary>
@@ -768,6 +779,7 @@ public sealed class ResourceLinkBlock : ContentBlock
     /// </para>
     /// </remarks>
     [JsonPropertyName("mimeType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MimeType { get; set; }
 
     /// <summary>
@@ -777,6 +789,7 @@ public sealed class ResourceLinkBlock : ContentBlock
     /// This value can be used by applications to display file sizes and estimate context window usage.
     /// </remarks>
     [JsonPropertyName("size")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Size { get; set; }
 
     /// <summary>
@@ -786,6 +799,7 @@ public sealed class ResourceLinkBlock : ContentBlock
     /// This can be used by clients to display the resource's icon in a user interface.
     /// </remarks>
     [JsonPropertyName("icons")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<Icon>? Icons { get; set; }
 }
 
@@ -857,6 +871,7 @@ public sealed class ToolResultContentBlock : ContentBlock
     /// If the tool defined an outputSchema, this object should conform to that schema.
     /// </remarks>
     [JsonPropertyName("structuredContent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? StructuredContent { get; set; }
 
     /// <summary>
@@ -869,6 +884,7 @@ public sealed class ToolResultContentBlock : ContentBlock
     /// If <see langword="true"/>, the content typically describes the error that occurred.
     /// </remarks>
     [JsonPropertyName("isError")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsError { get; set; }
 
     [DebuggerBrowsable(DebuggerBrowsableState.Never)]
