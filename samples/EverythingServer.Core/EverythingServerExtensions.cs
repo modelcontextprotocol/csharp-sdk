@@ -226,7 +226,8 @@ public static class EverythingServerExtensions
     /// <c>notifications/resources/updated</c> on a listen stream (https://github.com/modelcontextprotocol/csharp-sdk/issues/1930).
     /// This filter removes well-formed <c>resourceSubscriptions</c> before the built-in handler runs, so the SDK still
     /// handles the acknowledgement, list-changed grants and cancellation. Malformed values are left in place for the SDK
-    /// to reject. <c>server/discover</c> still advertises <c>resources.subscribe</c>.
+    /// to reject, except null entries: the SDK accepts those, so the filter rejects the request itself with
+    /// <see cref="McpErrorCode.InvalidParams"/>. <c>server/discover</c> still advertises <c>resources.subscribe</c>.
     /// </remarks>
     /// <param name="builder">The MCP server builder.</param>
     /// <returns>The MCP server builder for chaining.</returns>
@@ -235,10 +236,17 @@ public static class EverythingServerExtensions
         {
             if (context.JsonRpcMessage is JsonRpcRequest { Method: RequestMethods.SubscriptionsListen, Params: JsonObject listenParams } &&
                 listenParams["notifications"] is JsonObject notifications &&
-                notifications["resourceSubscriptions"] is JsonArray uris &&
-                uris.All(uri => uri?.GetValueKind() == JsonValueKind.String))
+                notifications["resourceSubscriptions"] is JsonArray uris)
             {
-                notifications.Remove("resourceSubscriptions");
+                if (uris.Any(uri => uri is null))
+                {
+                    throw new McpProtocolException("resourceSubscriptions must not contain null entries.", McpErrorCode.InvalidParams);
+                }
+
+                if (uris.All(uri => uri!.GetValueKind() == JsonValueKind.String))
+                {
+                    notifications.Remove("resourceSubscriptions");
+                }
             }
 
             return next(context, cancellationToken);

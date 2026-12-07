@@ -120,6 +120,22 @@ public class EverythingServerListenFilterTests : ClientServerTestBase
         await Assert.ThrowsAsync<McpProtocolException>(() => SendListenAsync(client, notifications, cts.Token));
     }
 
+    [Theory]
+    [InlineData("[null, \"test://direct/text/resource\"]")]
+    [InlineData("[null]")]
+    public async Task Listen_WithNullResourceSubscription_IsRejectedByFilter(string resourceSubscriptions)
+    {
+        await using McpClient client = await CreateJuly2026ClientAsync();
+
+        // The SDK accepts null entries, so the filter rejects these itself. As above, an accepted request would stay
+        // open, so the timeout turns that into a failure rather than a hang.
+        var notifications = new JsonObject { ["resourceSubscriptions"] = JsonNode.Parse(resourceSubscriptions) };
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TestConstants.DefaultTimeout);
+        var exception = await Assert.ThrowsAsync<McpProtocolException>(() => SendListenAsync(client, notifications, cts.Token));
+        Assert.Equal(McpErrorCode.InvalidParams, exception.ErrorCode);
+    }
+
     [Fact]
     public async Task LegacySubscribe_StillReceivesResourceUpdates()
     {
