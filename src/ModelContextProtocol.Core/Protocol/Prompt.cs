@@ -19,6 +19,7 @@ public sealed class Prompt : IBaseMetadata
 
     /// <inheritdoc />
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <summary>
@@ -35,6 +36,7 @@ public sealed class Prompt : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; set; }
 
     /// <summary>
@@ -51,6 +53,7 @@ public sealed class Prompt : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("arguments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<PromptArgument>? Arguments { get; set; }
 
     /// <summary>
@@ -60,6 +63,7 @@ public sealed class Prompt : IBaseMetadata
     /// This list can be used by clients to display the prompt's icon in a user interface.
     /// </remarks>
     [JsonPropertyName("icons")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<Icon>? Icons { get; set; }
 
     /// <summary>
@@ -69,6 +73,7 @@ public sealed class Prompt : IBaseMetadata
     /// Implementations must not make assumptions about its contents.
     /// </remarks>
     [JsonPropertyName("_meta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Meta { get; set; }
 
     [DebuggerBrowsable(DebuggerBrowsableState.Never)]

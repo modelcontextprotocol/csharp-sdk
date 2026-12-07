@@ -34,12 +34,14 @@ public sealed class ModelPreferences
     /// A value of 0 means cost is not important, while a value of 1 means cost is the most important factor.
     /// </remarks>
     [JsonPropertyName("costPriority")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public float? CostPriority { get; set; }
 
     /// <summary>
     /// Gets or sets optional hints to use for model selection.
     /// </summary>
     [JsonPropertyName("hints")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<ModelHint>? Hints { get; set; }
 
     /// <summary>
@@ -49,6 +51,7 @@ public sealed class ModelPreferences
     /// A value of 0 means speed is not important, while a value of 1 means speed is the most important factor.
     /// </remarks>
     [JsonPropertyName("speedPriority")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public float? SpeedPriority { get; set; }
 
     /// <summary>
@@ -58,5 +61,6 @@ public sealed class ModelPreferences
     /// A value of 0 means intelligence is not important, while a value of 1 means intelligence is the most important factor.
     /// </remarks>
     [JsonPropertyName("intelligencePriority")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public float? IntelligencePriority { get; set; }
 }

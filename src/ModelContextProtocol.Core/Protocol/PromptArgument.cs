@@ -23,6 +23,7 @@ public sealed class PromptArgument : IBaseMetadata
 
     /// <inheritdoc />
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <summary>
@@ -33,6 +34,7 @@ public sealed class PromptArgument : IBaseMetadata
     /// for this argument and how it will affect the generated prompt.
     /// </remarks>
     [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; set; }
 
     /// <summary>
@@ -43,5 +45,6 @@ public sealed class PromptArgument : IBaseMetadata
     /// If a required argument is missing, the server should respond with an error.
     /// </remarks>
     [JsonPropertyName("required")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Required { get; set; }
 }

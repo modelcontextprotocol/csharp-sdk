@@ -49,6 +49,7 @@ public sealed class CreateTaskResult : Result
     /// Gets or sets an optional message describing the current task state.
     /// </summary>
     [JsonPropertyName("statusMessage")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StatusMessage { get; set; }
 
     /// <summary>
@@ -68,11 +69,13 @@ public sealed class CreateTaskResult : Result
     /// </summary>
     [JsonPropertyName("ttlMs")]
     [JsonConverter(typeof(TimeSpanMillisecondsConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public TimeSpan? TimeToLive { get; set; }
 
     /// <summary>
     /// Gets or sets the suggested polling interval in milliseconds.
     /// </summary>
     [JsonPropertyName("pollIntervalMs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? PollIntervalMs { get; set; }
 }
