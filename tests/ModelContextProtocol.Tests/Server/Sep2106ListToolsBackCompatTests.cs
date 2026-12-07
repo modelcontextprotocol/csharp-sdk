@@ -39,6 +39,7 @@ public class Sep2106ListToolsBackCompatTests : ClientServerTestBase
             McpServerTool.Create(() => new TestUnion("hello"), new()
             {
                 Name = "return_union",
+                SerializerOptions = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() },
                 UseStructuredContent = true,
                 OutputSchema = JsonDocument.Parse("""{"type":"string"}""").RootElement.Clone(),
             }),
