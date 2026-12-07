@@ -80,7 +80,8 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             returnType = returnType.GetGenericArguments()[0];
         }
 
-        return returnType == typeof(CallToolResult) ? true :
+        return UnionResultHelper.IsUnionType(returnType) ? null :
+            returnType == typeof(CallToolResult) ? true :
             returnType.IsAssignableFrom(typeof(CallToolResult)) ? null : false;
     }
 
@@ -312,7 +313,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
         }
 
         object? result;
-        result = await AIFunction.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
+        result = UnionResultHelper.Unwrap(await AIFunction.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false));
 
         if (result is CallToolResult callToolResult)
         {

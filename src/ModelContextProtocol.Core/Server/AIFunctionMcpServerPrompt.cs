@@ -209,7 +209,7 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
             }
         }
 
-        object? result = await AIFunction.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
+        object? result = UnionResultHelper.Unwrap(await AIFunction.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false));
 
         return result switch
         {

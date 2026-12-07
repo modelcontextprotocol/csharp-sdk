@@ -20,9 +20,36 @@ public class Sep2106ListToolsBackCompatTests : ClientServerTestBase
     private const string LegacyProtocolVersion = "2025-11-25";
     private const string Sep2106ProtocolVersion = "2026-07-28";
 
+    private readonly struct TestUnion(object? value) : System.Runtime.CompilerServices.IUnion
+    {
+        object? System.Runtime.CompilerServices.IUnion.Value => value;
+    }
+
     public Sep2106ListToolsBackCompatTests(ITestOutputHelper testOutputHelper)
         : base(testOutputHelper, startServer: false)
     {
+    }
+
+    [Fact]
+    public async Task ListTools_UnionReturn_AllowsDirectAndWrappedLegacyOutput()
+    {
+        ServiceCollection.Configure<McpServerOptions>(o => o.ProtocolVersion = LegacyProtocolVersion);
+        McpServerBuilder.WithTools(
+        [
+            McpServerTool.Create(() => new TestUnion("hello"), new()
+            {
+                Name = "return_union",
+                UseStructuredContent = true,
+                OutputSchema = JsonDocument.Parse("""{"type":"string"}""").RootElement.Clone(),
+            }),
+        ]);
+        StartServer();
+        await using var client = await CreateMcpClientForServer(new() { ProtocolVersion = LegacyProtocolVersion });
+
+        JsonElement schema = await GetOutputSchemaAsync(client, "return_union");
+
+        Assert.Equal("object", schema.GetProperty("type").GetString());
+        Assert.Equal(2, schema.GetProperty("anyOf").GetArrayLength());
     }
 
     [Theory]
