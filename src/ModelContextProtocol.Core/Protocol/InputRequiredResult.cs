@@ -41,6 +41,7 @@ public sealed class InputRequiredResult : Result
     /// </para>
     /// </remarks>
     [JsonPropertyName("inputRequests")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, InputRequest>? InputRequests { get; set; }
 
     /// <summary>
@@ -59,5 +60,6 @@ public sealed class InputRequiredResult : Result
     /// </para>
     /// </remarks>
     [JsonPropertyName("requestState")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RequestState { get; set; }
 }
