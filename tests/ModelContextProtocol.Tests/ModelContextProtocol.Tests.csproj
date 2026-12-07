@@ -60,6 +60,11 @@
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
+  <!-- The EverythingServer sample (.NET 9) shares its handlers through EverythingServer.Core; compile them here to test them. -->
+  <ItemGroup Condition="'$(TargetFramework)' != 'net472'">
+    <Compile Include="..\..\samples\EverythingServer.Core\**\*.cs" Link="Samples\EverythingServer\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="coverlet.collector">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

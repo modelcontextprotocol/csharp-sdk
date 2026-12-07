@@ -25,5 +25,6 @@ public sealed class JsonRpcResponse : JsonRpcMessageWithId
     /// This property contains the result data returned by the server in response to the JSON-RPC method request.
     /// </remarks>
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public required JsonNode? Result { get; set; }
 }

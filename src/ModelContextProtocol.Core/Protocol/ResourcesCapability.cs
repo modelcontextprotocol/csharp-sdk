@@ -16,6 +16,7 @@ public sealed class ResourcesCapability
     /// Gets or sets a value that indicates whether this server supports subscribing to resource updates.
     /// </summary>
     [JsonPropertyName("subscribe")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Subscribe { get; set; }
 
     /// <summary>
@@ -28,5 +29,6 @@ public sealed class ResourcesCapability
     /// refresh their resource cache.
     /// </remarks>
     [JsonPropertyName("listChanged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ListChanged { get; set; }
 }

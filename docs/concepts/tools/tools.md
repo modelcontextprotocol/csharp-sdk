@@ -151,6 +151,24 @@ directly, so a tool returning `72` produces `structuredContent: 72`, not
 `structuredContent: { "result": 72 }`. Clients should read the value according to the advertised
 output schema rather than assuming a `result` wrapper.
 
+By default, tools serialize return values with <xref:ModelContextProtocol.McpJsonUtilities.DefaultOptions>,
+which writes `null` property values rather than omitting them. This keeps structured content consistent
+with generated output schemas that mark nullable properties as required, such as positional record
+parameters and `required` members. To omit `null` values, apply
+`[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]` to individual properties or supply
+<xref:ModelContextProtocol.Server.McpServerToolCreateOptions.SerializerOptions> with
+`DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull`. When doing so, make sure the output
+schema doesn't require the omitted properties.
+
+MCP protocol types such as <xref:ModelContextProtocol.Protocol.Tool> still omit `null` optional
+properties, because they're annotated individually rather than relying on the serializer options.
+
+```csharp
+public record Order(
+    string Id,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Note = null);
+```
+
 #### Content annotations
 
 Any content block can include <xref:ModelContextProtocol.Protocol.Annotations> to provide hints about the intended audience and priority:

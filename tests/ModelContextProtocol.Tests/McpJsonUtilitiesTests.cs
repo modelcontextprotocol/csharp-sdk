@@ -1,6 +1,7 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using ModelContextProtocol.Extensions.Tasks;
 using ModelContextProtocol.Protocol;
 
 namespace ModelContextProtocol.Tests;
@@ -34,6 +35,116 @@ public static class McpJsonUtilitiesTests
     private sealed class WeatherQuery
     {
         public string? City { get; set; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static void Options_WriteUserNullsButOmitProtocolNulls(bool useProtocolOptions)
+    {
+        var options = useProtocolOptions ? McpJsonUtilities.ProtocolOptions : McpJsonUtilities.DefaultOptions;
+
+        Assert.Equal("""{"name":"t","inputSchema":{"type":"object"}}""", JsonSerializer.Serialize(new Tool { Name = "t" }, options));
+
+        if (JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            Assert.Equal("""{"city":null}""", JsonSerializer.Serialize(new WeatherQuery(), options));
+            Assert.Equal("""{"type":"string"}""", JsonSerializer.Serialize(new ElicitRequestParams.StringSchema(), options));
+            Assert.Equal("""{"type":"number"}""", JsonSerializer.Serialize(new ElicitRequestParams.NumberSchema(), options));
+            Assert.Equal("{}", JsonSerializer.Serialize(new RequestParamsMetadata(), options));
+        }
+    }
+
+    [Fact]
+    public static void SdkProtocolTypes_OmitNullOptionalProperties()
+    {
+        // Protocol types must not rely on the serializer options to omit null optional properties,
+        // because DefaultOptions and ProtocolOptions write nulls. Annotate nullable properties with
+        // [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] instead.
+        JsonSerializerContext[] contexts =
+        [
+            GetContext("ModelContextProtocol.McpJsonUtilities+JsonContext, ModelContextProtocol.Core"),
+            GetContext("ModelContextProtocol.Extensions.Apps.McpAppsJsonContext, ModelContextProtocol.Extensions.Apps"),
+            GetContext("ModelContextProtocol.Extensions.Skills.McpSkillsJsonContext, ModelContextProtocol.Extensions.Skills"),
+            GetContext("ModelContextProtocol.Extensions.Tasks.McpTasksJsonContext, ModelContextProtocol.Extensions.Tasks"),
+        ];
+
+        JsonSerializerOptions options = new(JsonSerializerDefaults.Web)
+        {
+            TypeInfoResolver = JsonTypeInfoResolver.Combine([.. contexts, new DefaultJsonTypeInfoResolver()]),
+        };
+
+        Queue<Type> pending = new(contexts.SelectMany(c => c.GetType().GetCustomAttributesData())
+            .Where(a => a.AttributeType == typeof(JsonSerializableAttribute))
+            .Select(a => (Type)a.ConstructorArguments[0].Value!)
+            .Concat(contexts.SelectMany(c => c.GetType().Assembly.GetExportedTypes())
+                .Where(t => !t.ContainsGenericParameters && t.GetProperties().Any(p => p.IsDefined(typeof(JsonPropertyNameAttribute), inherit: true)))));
+        HashSet<Type> visited = [];
+        List<string> failures = [];
+
+        while (pending.Count > 0)
+        {
+            Type type = pending.Dequeue();
+            if (!visited.Add(type))
+            {
+                continue;
+            }
+
+            if (type.IsArray)
+            {
+                pending.Enqueue(type.GetElementType()!);
+                continue;
+            }
+
+            if (type.IsGenericType)
+            {
+                type.GetGenericArguments().ToList().ForEach(pending.Enqueue);
+            }
+
+            if (type.Assembly.GetName().Name?.StartsWith("ModelContextProtocol", StringComparison.Ordinal) is not true ||
+                type.IsEnum || type.IsInterface || type.ContainsGenericParameters)
+            {
+                continue;
+            }
+
+            // Types with custom converters may still serialize derived types using default contracts.
+            foreach (Type derived in type.Assembly.GetTypes().Where(t => t.IsSubclassOf(type)))
+            {
+                pending.Enqueue(derived);
+            }
+
+            JsonTypeInfo typeInfo = options.GetTypeInfo(type);
+            if (typeInfo.Kind is not JsonTypeInfoKind.Object)
+            {
+                continue;
+            }
+
+            foreach (JsonPropertyInfo property in typeInfo.Properties.Where(p => p.Get is not null))
+            {
+                pending.Enqueue(Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType);
+
+                bool isNullable = property.PropertyType.IsValueType
+                    ? Nullable.GetUnderlyingType(property.PropertyType) is not null
+                    : property.IsGetNullable;
+
+                // JSON-RPC results and task TTLs are required even when null.
+                bool requiredNullableProperty =
+                    (type == typeof(JsonRpcResponse) && property.Name == "result") ||
+                    (property.Name == "ttlMs" &&
+                        (type == typeof(CreateTaskResult) || typeof(GetTaskResult).IsAssignableFrom(type) ||
+                         typeof(TaskStatusNotificationParams).IsAssignableFrom(type)));
+
+                if (isNullable && property.ShouldSerialize is null && !requiredNullableProperty)
+                {
+                    failures.Add($"{type.FullName}.{property.Name}");
+                }
+            }
+        }
+
+        Assert.True(failures.Count == 0, "Nullable protocol properties that would write null:" + Environment.NewLine + string.Join(Environment.NewLine, failures.Distinct()));
+
+        static JsonSerializerContext GetContext(string assemblyQualifiedTypeName) =>
+            (JsonSerializerContext)Type.GetType(assemblyQualifiedTypeName, throwOnError: true)!.GetProperty("Default")!.GetValue(null)!;
     }
 
     [Fact]

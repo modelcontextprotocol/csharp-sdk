@@ -22,5 +22,6 @@ public sealed class McpUiClientCapabilities
     /// A client that supports MCP Apps must include <c>"text/html;profile=mcp-app"</c> in this list.
     /// </remarks>
     [JsonPropertyName("mimeTypes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? MimeTypes { get; set; }
 }

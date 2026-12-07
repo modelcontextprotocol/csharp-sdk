@@ -36,5 +36,6 @@ public sealed class CompleteRequestParams : RequestParams
     /// Gets or sets additional, optional context for completions.
     /// </summary>
     [JsonPropertyName("context")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CompleteContext? Context { get; set; }
 }

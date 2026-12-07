@@ -24,6 +24,7 @@ public sealed class McpUiToolMeta
     /// with the server (e.g., <c>"ui://weather/view.html"</c>).
     /// </remarks>
     [JsonPropertyName("resourceUri")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResourceUri { get; set; }
 
     /// <summary>
@@ -37,5 +38,6 @@ public sealed class McpUiToolMeta
     /// </para>
     /// </remarks>
     [JsonPropertyName("visibility")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? Visibility { get; set; }
 }
