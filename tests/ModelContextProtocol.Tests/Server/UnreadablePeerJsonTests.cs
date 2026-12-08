@@ -282,6 +282,6 @@ public class UnreadablePeerJsonTests : LoggedTest
 
         await transport.SendClientMessageAsync(request, TestContext.Current.CancellationToken);
 
-        return await responseTcs.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        return await responseTcs.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
     }
 }
