@@ -228,7 +228,7 @@ public class UnreadablePeerJsonTests : LoggedTest
             }, McpJsonUtilities.DefaultOptions),
         }, TestContext.Current.CancellationToken);
 
-        var initResponse = await initResponseTcs.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var initResponse = await initResponseTcs.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
         Assert.IsType<JsonRpcResponse>(initResponse);
 
         await transport.SendClientMessageAsync(new JsonRpcNotification
