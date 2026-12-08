@@ -4,6 +4,7 @@ using ModelContextProtocol.Extensions.Tasks;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using ModelContextProtocol.Tests.Utils;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -12,6 +13,7 @@ using System.Text.Json;
 
 namespace ModelContextProtocol.Tests.Server;
 
+[Collection(nameof(DisableParallelization))]
 public class UnreadablePeerJsonTests : LoggedTest
 {
     private const string Tasks2026Meta =
@@ -30,14 +32,16 @@ public class UnreadablePeerJsonTests : LoggedTest
     [Theory]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"echo", "\",\"arguments\":{}}}")]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"bad", "\":1,\"name\":\"echo\",\"arguments\":{}}}")]
-    public async Task ToolsCall_WithInvalidUtf8_DoesNotReturnInternalError(string before, string after)
+    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{},\"_meta\":{\"traceparent\":\"00-", "\"}}}")]
+    public async Task ToolsCall_WithInvalidUtf8_AndDiagnosticsEnabled_DoesNotReturnInternalError(string before, string after)
     {
+        using var listener = CreateAllDataActivityListener();
         await using var transport = new TestServerTransport();
         var options = new McpServerOptions
         {
             Handlers = new McpServerHandlers
             {
-                CallToolHandler = (_, _) => ValueTask.FromResult(new CallToolResult()),
+                CallToolHandler = (_, _) => new ValueTask<CallToolResult>(new CallToolResult()),
             },
         };
 
@@ -54,14 +58,15 @@ public class UnreadablePeerJsonTests : LoggedTest
     }
 
     [Fact]
-    public async Task ResourcesRead_WithInvalidUtf8Uri_DoesNotReturnInternalError()
+    public async Task ResourcesRead_WithInvalidUtf8Uri_AndDiagnosticsEnabled_DoesNotReturnInternalError()
     {
+        using var listener = CreateAllDataActivityListener();
         await using var transport = new TestServerTransport();
         var options = new McpServerOptions
         {
             Handlers = new McpServerHandlers
             {
-                ReadResourceHandler = (_, _) => ValueTask.FromResult(new ReadResourceResult()),
+                ReadResourceHandler = (_, _) => new ValueTask<ReadResourceResult>(new ReadResourceResult()),
             },
         };
 
@@ -81,6 +86,56 @@ public class UnreadablePeerJsonTests : LoggedTest
     }
 
     [Theory]
+    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"bad", "\":1," + Tasks2026Meta + "}}")]
+    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"bad", "\":1}}}")]
+    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-", "\"}}}")]
+    public async Task ReadRequestMetadata_WithInvalidUtf8_TreatsMetadataAsMissingOnLegacyFallback(string before, string after)
+    {
+        await using var transport = new TestServerTransport();
+        var options = new McpServerOptions
+        {
+            Handlers = new McpServerHandlers
+            {
+                ListToolsHandler = (_, _) => new ValueTask<ListToolsResult>(new ListToolsResult()),
+            },
+        };
+
+        await using var server = McpServer.Create(transport, options, LoggerFactory);
+        var serverTask = server.RunAsync(TestContext.Current.CancellationToken);
+
+        var response = await SendInvalidUtf8RequestAsync(transport, before, after);
+        Assert.IsType<JsonRpcResponse>(response);
+
+        await server.DisposeAsync();
+        await serverTask;
+    }
+
+    [Theory]
+    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"bad", "\":1," + Tasks2026Meta + "}}")]
+    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"bad", "\":1}}}")]
+    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-", "\"}}}")]
+    public async Task ReadRequestMetadata_WithInvalidUtf8_ReturnsInvalidParamsOnModernPath(string before, string after)
+    {
+        await using var transport = new TestServerTransport();
+        var options = new McpServerOptions
+        {
+            Handlers = new McpServerHandlers
+            {
+                ListToolsHandler = (_, _) => new ValueTask<ListToolsResult>(new ListToolsResult()),
+            },
+        };
+
+        await using var server = McpServer.Create(transport, options, LoggerFactory);
+        var serverTask = server.RunAsync(TestContext.Current.CancellationToken);
+
+        var error = Assert.IsType<JsonRpcError>(await SendInvalidUtf8RequestAsync(transport, before, after, protocolVersionHeader: "2026-07-28"));
+        Assert.Equal((int)McpErrorCode.InvalidParams, error.Error.Code);
+
+        await server.DisposeAsync();
+        await serverTask;
+    }
+
+    [Theory]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"requestState\":\"abc", "\",\"name\":\"echo\",\"arguments\":{}}}")]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"bad", "\":1,\"name\":\"echo\",\"arguments\":{}}}")]
     public async Task ToolsCall_WithInvalidUtf8InMrtrWrapper_ReturnsInvalidParams(string before, string after)
@@ -90,7 +145,7 @@ public class UnreadablePeerJsonTests : LoggedTest
         {
             Handlers = new McpServerHandlers
             {
-                CallToolHandler = (_, _) => ValueTask.FromResult(new CallToolResult()),
+                CallToolHandler = (_, _) => new ValueTask<CallToolResult>(new CallToolResult()),
             },
         };
 
@@ -121,7 +176,7 @@ public class UnreadablePeerJsonTests : LoggedTest
         await using var server = McpServer.Create(transport, options, LoggerFactory, serviceProvider);
         var serverTask = server.RunAsync(TestContext.Current.CancellationToken);
 
-        var error = Assert.IsType<JsonRpcError>(await SendInvalidUtf8RequestAsync(transport, before, after));
+        var error = Assert.IsType<JsonRpcError>(await SendInvalidUtf8RequestAsync(transport, before, after, protocolVersionHeader: "2026-07-28"));
         Assert.Equal((int)McpErrorCode.InvalidParams, error.Error.Code);
 
         await server.DisposeAsync();
@@ -182,18 +237,31 @@ public class UnreadablePeerJsonTests : LoggedTest
         }, TestContext.Current.CancellationToken);
     }
 
+    private static ActivityListener CreateAllDataActivityListener()
+    {
+        var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Experimental.ModelContextProtocol",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        return listener;
+    }
+
     private static Task<JsonRpcMessageWithId> SendInvalidUtf8RequestAsync(
         TestServerTransport transport,
         string before,
-        string after)
+        string after,
+        string? protocolVersionHeader = null)
     {
         byte[] bytes = [.. Encoding.UTF8.GetBytes(before), 0xFF, .. Encoding.UTF8.GetBytes(after)];
-        return SendRequestAsync(transport, bytes);
+        return SendRequestAsync(transport, bytes, protocolVersionHeader);
     }
 
     private static async Task<JsonRpcMessageWithId> SendRequestAsync(
         TestServerTransport transport,
-        byte[] jsonRpcBytes)
+        byte[] jsonRpcBytes,
+        string? protocolVersionHeader = null)
     {
         var responseTcs = new TaskCompletionSource<JsonRpcMessageWithId>(TaskCreationOptions.RunContinuationsAsynchronously);
         transport.OnMessageSent = msg =>
@@ -206,6 +274,11 @@ public class UnreadablePeerJsonTests : LoggedTest
 
         var request = Assert.IsType<JsonRpcRequest>(
             JsonSerializer.Deserialize<JsonRpcMessage>(jsonRpcBytes, McpJsonUtilities.DefaultOptions));
+
+        if (protocolVersionHeader is not null)
+        {
+            request.Context = new JsonRpcMessageContext { ProtocolVersion = protocolVersionHeader };
+        }
 
         await transport.SendClientMessageAsync(request, TestContext.Current.CancellationToken);
 

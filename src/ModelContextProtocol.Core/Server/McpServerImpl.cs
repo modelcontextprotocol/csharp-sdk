@@ -230,18 +230,22 @@ internal sealed partial class McpServerImpl : McpServer
             return;
         }
 
-        JsonObject? meta;
+        JsonObject? meta = null;
+        string? metadataProtocolVersion = null;
         try
         {
+            // An unreadable value or property name cannot select a protocol; only the modern path requires a usable version.
             meta = request.Params is JsonObject paramsObj ? paramsObj["_meta"] as JsonObject : null;
+            if (meta?[MetaKeys.ProtocolVersion] is JsonValue value && value.TryGetValue(out string? version))
+            {
+                metadataProtocolVersion = version;
+            }
         }
-        catch (InvalidOperationException ex)
+        catch (InvalidOperationException)
         {
-            throw new McpProtocolException($"Invalid request parameters: {ex.Message}", ex, McpErrorCode.InvalidParams);
+            meta = null;
+            metadataProtocolVersion = null;
         }
-        // An unreadable value cannot select a protocol; only the modern path requires a usable version.
-        string? metadataProtocolVersion =
-            meta?[MetaKeys.ProtocolVersion] is JsonValue value && value.TryGetValue(out string? version) ? version : null;
 
         if (transportProtocolVersion is not null &&
             metadataProtocolVersion is not null &&
@@ -2323,20 +2327,24 @@ internal sealed partial class McpServerImpl : McpServer
     /// </summary>
     private static InputRequiredResult? GetReturnedInputRequiredResult(JsonNode? result)
     {
+        bool isInputRequired = false;
         try
         {
-            if (result is JsonObject resultObject &&
+            isInputRequired =
+                result is JsonObject resultObject &&
                 resultObject.TryGetPropertyValue("resultType", out var resultTypeNode) &&
                 resultTypeNode is JsonValue resultTypeValue &&
                 resultTypeValue.TryGetValue(out string? resultType) &&
-                resultType == "input_required")
-            {
-                return JsonSerializer.Deserialize(result, McpJsonUtilities.JsonContext.Default.InputRequiredResult);
-            }
+                resultType == "input_required";
         }
         catch (InvalidOperationException)
         {
             // Treat an unreadable resultType or property name as not an InputRequiredResult.
+        }
+
+        if (isInputRequired)
+        {
+            return JsonSerializer.Deserialize(result, McpJsonUtilities.JsonContext.Default.InputRequiredResult);
         }
 
         return null;
