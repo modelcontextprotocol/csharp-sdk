@@ -486,12 +486,8 @@ internal static partial class UriTemplate
             }
             else
             {
-#if NET
-                Span<byte> utf8 = stackalloc byte[Encoding.UTF8.GetMaxByteCount(2)];
+                Span<byte> utf8 = stackalloc byte[4];
                 foreach (byte b in utf8.Slice(0, Encoding.UTF8.GetBytes(chars, utf8)))
-#else
-                foreach (byte b in Encoding.UTF8.GetBytes(chars.ToArray()))
-#endif
                 {
                     builder.AppendLiteral("%");
                     builder.AppendFormatted(hexDigits[b >> 4]);
