@@ -4,6 +4,7 @@ using Moq;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 namespace ModelContextProtocol.Tests.Server;
@@ -60,7 +61,10 @@ public partial class McpServerToolTests
             new() { UseStructuredContent = true });
         var server = new Mock<McpServer>();
 
-        Assert.Equal("integer", tool.ProtocolTool.InputSchema.GetProperty("properties").GetProperty("value").GetProperty("type").GetString());
+        var type = tool.ProtocolTool.InputSchema.GetProperty("properties").GetProperty("value").GetProperty("type");
+        Assert.Collection(type.EnumerateArray(),
+            item => Assert.Equal("integer", item.GetString()),
+            item => Assert.Equal("null", item.GetString()));
         var result = await tool.InvokeAsync(
             new RequestContext<CallToolRequestParams>(
                 server.Object, CreateTestJsonRpcRequest(), new()
@@ -71,6 +75,39 @@ public partial class McpServerToolTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(expected, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Fact]
+    public async Task NullableBigIntegerRespectsACustomNullableConverter()
+    {
+        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
+        options.Converters.Insert(0, new NullableStringConverter());
+        var tool = McpServerTool.Create(
+            (BigInteger? value) => value?.ToString() ?? "was null",
+            new() { SerializerOptions = options });
+
+        var parameter = tool.ProtocolTool.InputSchema.GetProperty("properties").GetProperty("value");
+        Assert.Equal(JsonValueKind.True, parameter.ValueKind);
+
+        using JsonDocument document = JsonDocument.Parse("\"42\"");
+        var result = await tool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(
+                new Mock<McpServer>().Object, CreateTestJsonRpcRequest(), new()
+                {
+                    Name = tool.ProtocolTool.Name,
+                    Arguments = new Dictionary<string, JsonElement> { ["value"] = document.RootElement },
+                }),
+            TestContext.Current.CancellationToken);
+        Assert.Equal("42", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    private sealed class NullableStringConverter : JsonConverter<BigInteger?>
+    {
+        public override BigInteger? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            BigInteger.Parse(reader.GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+
+        public override void Write(Utf8JsonWriter writer, BigInteger? value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value?.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]

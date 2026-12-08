@@ -88,16 +88,22 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
     /// <summary>
     /// Marks a schema as <c>integer</c> when it describes a <see cref="BigInteger"/>, for a tool
     /// whose serializer options carry <see cref="BigIntegerJsonConverter"/> (see
-    /// <see cref="CreateSchemaOptions"/>), so that the schema agrees with the wire format. A
-    /// nullable <see cref="BigInteger"/> is one too.
+    /// <see cref="CreateSchemaOptions"/>), so that the schema agrees with the wire format. Nullable values also admit JSON null.
     /// </summary>
     private static readonly Func<AIJsonSchemaCreateContext, JsonNode, JsonNode> s_bigIntegerSchemaTransform = static (context, schema) =>
     {
-        Type described = Nullable.GetUnderlyingType(context.TypeInfo.Type) ?? context.TypeInfo.Type;
-        if (described == typeof(BigInteger))
+        Type type = context.TypeInfo.Type;
+        bool nullable = type == typeof(BigInteger?);
+        if (type == typeof(BigInteger) || nullable)
         {
+            // An explicit nullable converter owns its wire format instead of wrapping the integer converter.
+            if (nullable && context.TypeInfo.Options.Converters.Any(converter => converter.CanConvert(type)))
+            {
+                return schema;
+            }
+
             JsonObject integerSchema = schema as JsonObject ?? new();
-            integerSchema["type"] = "integer";
+            integerSchema["type"] = nullable ? new JsonArray("integer", "null") : "integer";
             return integerSchema;
         }
 
