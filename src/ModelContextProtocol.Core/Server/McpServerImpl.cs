@@ -2609,7 +2609,7 @@ internal sealed partial class McpServerImpl : McpServer
     [LoggerMessage(Level = LogLevel.Debug, Message = "An MRTR handler threw an unhandled exception.")]
     private partial void MrtrHandlerError(Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{EndpointName} ignored an unreadable '_meta/io.modelcontextprotocol/protocolVersion' value on '{Method}' and selected initialize-handshake semantics. The client may not be spec-compliant.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{EndpointName} could not determine the protocol version from request metadata '_meta/io.modelcontextprotocol/protocolVersion' on '{Method}' and selected initialize-handshake semantics. The client may not be spec-compliant.")]
     private partial void LogIgnoredUnreadableProtocolVersionMetadata(string endpointName, string method);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to deliver \"{NotificationMethod}\" to subscription \"{SubscriptionId}\".")]

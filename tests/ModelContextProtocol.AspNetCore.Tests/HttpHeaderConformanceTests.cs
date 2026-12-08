@@ -634,6 +634,46 @@ public class HttpHeaderConformanceTests(ITestOutputHelper outputHelper) : Kestre
     }
 
     [Fact]
+    public async Task Server_RejectsNullMcpNameBodyValue_WithInvalidParams()
+    {
+        await StartAsync();
+        await ProbeWithJuly2026ProtocolVersionAsync();
+
+        // A null name is present but malformed, so it is an invalid params value rather than a header mismatch.
+        using var request = new HttpRequestMessage(HttpMethod.Post, "");
+        request.Content = JsonContent("""
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":null,"arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"TestClient","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+            """);
+        request.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+        request.Headers.Add("Mcp-Method", "tools/call");
+        request.Headers.Add("Mcp-Name", "header_test");
+
+        using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
+        await AssertJsonRpcErrorAsync(response, McpErrorCode.InvalidParams, expectedId: 2,
+            expectedMessage: "Invalid params: body 'name' value must be a string, not null.");
+    }
+
+    [Fact]
+    public async Task Server_RejectsNullCustomHandlerRoutingValue_WithInvalidParams()
+    {
+        await StartAsync();
+        await ProbeWithJuly2026ProtocolVersionAsync();
+
+        // The extension/get handler routes on params.itemId, which is compared with the Mcp-Name header.
+        using var request = new HttpRequestMessage(HttpMethod.Post, "");
+        request.Content = JsonContent("""
+            {"jsonrpc":"2.0","id":2,"method":"extension/get","params":{"itemId":null,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"TestClient","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+            """);
+        request.Headers.Add(McpHttpHeaders.ProtocolVersion, "2026-07-28");
+        request.Headers.Add(McpHttpHeaders.Method, "extension/get");
+        request.Headers.Add(McpHttpHeaders.Name, "item-42");
+
+        using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
+        await AssertJsonRpcErrorAsync(response, McpErrorCode.InvalidParams, expectedId: 2,
+            expectedMessage: "Invalid params: body 'itemId' value must be a string, not null.");
+    }
+
+    [Fact]
     public async Task Server_RejectsInvalidUtf8InCustomHandlerRoutingValue_WithBadRequest()
     {
         await StartAsync();

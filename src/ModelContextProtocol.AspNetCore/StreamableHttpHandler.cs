@@ -1028,9 +1028,15 @@ internal sealed partial class StreamableHttpHandler(
     /// <param name="message">The JSON-RPC message to validate against.</param>
     /// <param name="serverOptions">The server options containing tools and custom request routing metadata.</param>
     /// <param name="errorMessage">Set to the error message if validation fails; null otherwise.</param>
+    /// <param name="errorCode">
+    /// The JSON-RPC error code for a failed validation: <see cref="McpErrorCode.HeaderMismatch"/>, or
+    /// <see cref="McpErrorCode.InvalidParams"/> when the body routing value is present but <see langword="null"/>.
+    /// </param>
     /// <returns>True if validation passes; false otherwise.</returns>
-    internal static bool ValidateMcpHeaders(HttpContext context, JsonRpcMessage message, McpServerOptions serverOptions, [NotNullWhen(false)] out string? errorMessage)
+    internal static bool ValidateMcpHeaders(HttpContext context, JsonRpcMessage message, McpServerOptions serverOptions, [NotNullWhen(false)] out string? errorMessage, out McpErrorCode errorCode)
     {
+        errorCode = McpErrorCode.HeaderMismatch;
+
         // Only validate for protocol versions that support standard headers.
         var protocolVersion = context.Request.Headers[McpProtocolVersionHeaderName].ToString();
         if (!McpProtocolVersions.RequiresStandardHeaders(protocolVersion))
@@ -1110,6 +1116,17 @@ internal sealed partial class StreamableHttpHandler(
             JsonRpcNotification notification => notification.Params,
             _ => null,
         };
+
+        // An explicit JSON null is a malformed params value, not a value that disagrees with the header.
+        if (bodyParams is JsonObject routingParams &&
+            routingParams.TryGetPropertyValue(routingNameParameter, out var routingValue) &&
+            routingValue is null)
+        {
+            errorMessage = $"Invalid params: body '{routingNameParameter}' value must be a string, not null.";
+            errorCode = McpErrorCode.InvalidParams;
+            return false;
+        }
+
         var mcpNameInBody = GetJsonNodeStringProperty(bodyParams, routingNameParameter);
 
         // Check that the header value matches the body value if the body value is present.
@@ -1498,9 +1515,9 @@ internal sealed partial class StreamableHttpHandler(
             return protocolVersionEnvelopeError;
         }
 
-        if (!ValidateMcpHeaders(context, message, serverOptions, out var errorMessage))
+        if (!ValidateMcpHeaders(context, message, serverOptions, out var errorMessage, out var errorCode))
         {
-            return new() { Code = (int)McpErrorCode.HeaderMismatch, Message = errorMessage };
+            return new() { Code = (int)errorCode, Message = errorMessage };
         }
 
         if (!ValidateRequiredPerRequestMeta(context, message, out var requiredMetaError))
