@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ModelContextProtocol.Authentication;
 
 /// <summary>
@@ -30,11 +32,13 @@ internal sealed class JagTokenExchangeResponse
     /// Gets or sets the scope of the issued token, if different from the request.
     /// </summary>
     [System.Text.Json.Serialization.JsonPropertyName("scope")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Scope { get; set; }
 
     /// <summary>
     /// Gets or sets the lifetime in seconds of the issued token.
     /// </summary>
     [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ExpiresIn { get; set; }
 }

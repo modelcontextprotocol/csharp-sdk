@@ -49,6 +49,7 @@ public sealed class ElicitRequestParams : RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("elicitationId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ElicitationId { get; set; }
 
     /// <summary>
@@ -65,6 +66,7 @@ public sealed class ElicitRequestParams : RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Url { get; set; }
 
     /// <summary>
@@ -90,6 +92,7 @@ public sealed class ElicitRequestParams : RequestParams
     /// and <see cref="LegacyTitledEnumSchema"/> (deprecated).
     /// </value>
     [JsonPropertyName("requestedSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RequestSchema? RequestedSchema { get; set; }
 
     /// <summary>Represents a request schema used in a form mode elicitation request.</summary>
@@ -115,6 +118,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the required properties of the schema.</summary>
         [JsonPropertyName("required")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public IList<string>? Required { get; set; }
     }
 
@@ -155,10 +159,12 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets a title for the schema.</summary>
         [JsonPropertyName("title")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Title { get; set; }
 
         /// <summary>Gets or sets a description for the schema.</summary>
         [JsonPropertyName("description")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Description { get; set; }
 
         /// <summary>
@@ -711,6 +717,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the minimum length for the string.</summary>
         [JsonPropertyName("minLength")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? MinLength
         {
             get => field;
@@ -727,6 +734,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the maximum length for the string.</summary>
         [JsonPropertyName("maxLength")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? MaxLength
         {
             get => field;
@@ -743,6 +751,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets a specific format for the string ("email", "uri", "date", or "date-time").</summary>
         [JsonPropertyName("format")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Format
         {
             get => field;
@@ -759,6 +768,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the default value for the string.</summary>
         [JsonPropertyName("default")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Default { get; set; }
     }
 
@@ -783,14 +793,17 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the minimum allowed value.</summary>
         [JsonPropertyName("minimum")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public double? Minimum { get; set; }
 
         /// <summary>Gets or sets the maximum allowed value.</summary>
         [JsonPropertyName("maximum")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public double? Maximum { get; set; }
 
         /// <summary>Gets or sets the default value for the number.</summary>
         [JsonPropertyName("default")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public double? Default { get; set; }
     }
 
@@ -813,6 +826,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the default value for the Boolean.</summary>
         [JsonPropertyName("default")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? Default { get; set; }
     }
 
@@ -850,6 +864,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the default value for the enum.</summary>
         [JsonPropertyName("default")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Default { get; set; }
     }
 
@@ -901,6 +916,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the default value for the enum.</summary>
         [JsonPropertyName("default")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Default { get; set; }
     }
 
@@ -949,10 +965,12 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the minimum number of items that can be selected.</summary>
         [JsonPropertyName("minItems")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? MinItems { get; set; }
 
         /// <summary>Gets or sets the maximum number of items that can be selected.</summary>
         [JsonPropertyName("maxItems")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? MaxItems { get; set; }
 
         /// <summary>Gets or sets the schema for items in the array.</summary>
@@ -961,6 +979,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the default values for the enum.</summary>
         [JsonPropertyName("default")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public IList<string>? Default { get; set; }
     }
 
@@ -985,10 +1004,12 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the minimum number of items that can be selected.</summary>
         [JsonPropertyName("minItems")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? MinItems { get; set; }
 
         /// <summary>Gets or sets the maximum number of items that can be selected.</summary>
         [JsonPropertyName("maxItems")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? MaxItems { get; set; }
 
         /// <summary>Gets or sets the schema for items in the array.</summary>
@@ -997,6 +1018,7 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets the default values for the enum.</summary>
         [JsonPropertyName("default")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public IList<string>? Default { get; set; }
     }
 
@@ -1038,10 +1060,12 @@ public sealed class ElicitRequestParams : RequestParams
 
         /// <summary>Gets or sets optional display names corresponding to the enum values.</summary>
         [JsonPropertyName("enumNames")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public IList<string>? EnumNames { get; set; }
 
         /// <summary>Gets or sets the default value for the enum.</summary>
         [JsonPropertyName("default")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Default { get; set; }
     }
 }

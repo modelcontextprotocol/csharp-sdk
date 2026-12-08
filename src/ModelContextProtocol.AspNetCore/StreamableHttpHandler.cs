@@ -18,7 +18,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace ModelContextProtocol.AspNetCore;
 
-internal sealed class StreamableHttpHandler(
+internal sealed partial class StreamableHttpHandler(
     IOptions<McpServerOptions> mcpServerOptionsSnapshot,
     IOptionsFactory<McpServerOptions> mcpServerOptionsFactory,
     IOptions<HttpServerTransportOptions> httpServerTransportOptions,
@@ -27,6 +27,8 @@ internal sealed class StreamableHttpHandler(
     IServiceProvider applicationServices,
     ILoggerFactory loggerFactory)
 {
+    private readonly ILogger _logger = loggerFactory.CreateLogger<StreamableHttpHandler>();
+
     private const string McpSessionIdHeaderName = McpHttpHeaders.SessionId;
     private const string McpProtocolVersionHeaderName = McpHttpHeaders.ProtocolVersion;
     private const string LastEventIdHeaderName = McpHttpHeaders.LastEventId;
@@ -118,21 +120,32 @@ internal sealed class StreamableHttpHandler(
             return;
         }
 
-        if (!ValidateProtocolVersionEnvelope(context, message, out var protocolVersionEnvelopeError))
+        // The body parsed successfully, but reading its values can still throw InvalidOperationException:
+        // System.Text.Json checks the UTF-8 in a string only when it converts the string to a .NET string,
+        // the first lookup in a JsonObject converts all of that object's property names, and reading a
+        // non-string value as a string throws too. These are malformed requests, not server errors, so
+        // they get a 400 that echoes the request id instead of an HTTP 500. The error is written after
+        // the try block, so an exception from writing the response is never caught here.
+        JsonRpcErrorDetail? requestValidationError;
+        try
         {
-            await WriteJsonRpcErrorDetailAsync(context, protocolVersionEnvelopeError, StatusCodes.Status400BadRequest, requestId);
-            return;
+            requestValidationError = ValidateRequestEnvelopeAndHeaders(context, message, mcpServerOptionsSnapshot.Value);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Server-side code that runs during validation can throw this exception type too, so the cause
+            // is logged and the client gets a fixed message that reveals nothing about the server.
+            LogRequestValueCouldNotBeRead(ex);
+            requestValidationError = new()
+            {
+                Code = (int)McpErrorCode.InvalidRequest,
+                Message = "Bad Request: The request contains a value that could not be read.",
+            };
         }
 
-        if (!ValidateMcpHeaders(context, message, mcpServerOptionsSnapshot.Value, out var errorMessage))
+        if (requestValidationError is not null)
         {
-            await WriteJsonRpcErrorAsync(context, errorMessage, StatusCodes.Status400BadRequest, (int)McpErrorCode.HeaderMismatch, requestId);
-            return;
-        }
-
-        if (!ValidateRequiredPerRequestMeta(context, message, out var requiredMetaError))
-        {
-            await WriteJsonRpcErrorDetailAsync(context, requiredMetaError, StatusCodes.Status400BadRequest, requestId);
+            await WriteJsonRpcErrorDetailAsync(context, requestValidationError, StatusCodes.Status400BadRequest, requestId);
             return;
         }
 
@@ -1015,9 +1028,15 @@ internal sealed class StreamableHttpHandler(
     /// <param name="message">The JSON-RPC message to validate against.</param>
     /// <param name="serverOptions">The server options containing tools and custom request routing metadata.</param>
     /// <param name="errorMessage">Set to the error message if validation fails; null otherwise.</param>
+    /// <param name="errorCode">
+    /// The JSON-RPC error code for a failed validation: <see cref="McpErrorCode.HeaderMismatch"/>, or
+    /// <see cref="McpErrorCode.InvalidParams"/> when the body routing value is present but <see langword="null"/>.
+    /// </param>
     /// <returns>True if validation passes; false otherwise.</returns>
-    internal static bool ValidateMcpHeaders(HttpContext context, JsonRpcMessage message, McpServerOptions serverOptions, [NotNullWhen(false)] out string? errorMessage)
+    internal static bool ValidateMcpHeaders(HttpContext context, JsonRpcMessage message, McpServerOptions serverOptions, [NotNullWhen(false)] out string? errorMessage, out McpErrorCode errorCode)
     {
+        errorCode = McpErrorCode.HeaderMismatch;
+
         // Only validate for protocol versions that support standard headers.
         var protocolVersion = context.Request.Headers[McpProtocolVersionHeaderName].ToString();
         if (!McpProtocolVersions.RequiresStandardHeaders(protocolVersion))
@@ -1097,6 +1116,17 @@ internal sealed class StreamableHttpHandler(
             JsonRpcNotification notification => notification.Params,
             _ => null,
         };
+
+        // An explicit JSON null is a malformed params value, not a value that disagrees with the header.
+        if (bodyParams is JsonObject routingParams &&
+            routingParams.TryGetPropertyValue(routingNameParameter, out var routingValue) &&
+            routingValue is null)
+        {
+            errorMessage = $"Invalid params: body '{routingNameParameter}' value must be a string, not null.";
+            errorCode = McpErrorCode.InvalidParams;
+            return false;
+        }
+
         var mcpNameInBody = GetJsonNodeStringProperty(bodyParams, routingNameParameter);
         if (mcpNameInBody is null &&
             bodyParams is System.Text.Json.Nodes.JsonObject paramsObject &&
@@ -1486,6 +1516,31 @@ internal sealed class StreamableHttpHandler(
         return SafeIntegerParse.NotNumeric;
     }
 
+    /// <summary>
+    /// Runs the body checks that compare the JSON-RPC message with the request headers. Returns the first error,
+    /// or <see langword="null"/> when the request passes. Can throw <see cref="InvalidOperationException"/> when
+    /// the body contains a value or property name that cannot be read; the caller maps that to a 400.
+    /// </summary>
+    private static JsonRpcErrorDetail? ValidateRequestEnvelopeAndHeaders(HttpContext context, JsonRpcMessage message, McpServerOptions serverOptions)
+    {
+        if (!ValidateProtocolVersionEnvelope(context, message, out var protocolVersionEnvelopeError))
+        {
+            return protocolVersionEnvelopeError;
+        }
+
+        if (!ValidateMcpHeaders(context, message, serverOptions, out var errorMessage, out var errorCode))
+        {
+            return new() { Code = (int)errorCode, Message = errorMessage };
+        }
+
+        if (!ValidateRequiredPerRequestMeta(context, message, out var requiredMetaError))
+        {
+            return requiredMetaError;
+        }
+
+        return null;
+    }
+
     private static Task WriteJsonRpcErrorDetailAsync(HttpContext context, JsonRpcErrorDetail detail, int statusCode, RequestId requestId = default)
     {
         var jsonRpcError = new JsonRpcError { Id = requestId, Error = detail };
@@ -1497,4 +1552,7 @@ internal sealed class StreamableHttpHandler(
 
     private static bool MatchesTextEventStreamMediaType(MediaTypeHeaderValue acceptHeaderValue)
         => acceptHeaderValue.MatchesMediaType("text/event-stream");
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Rejected a POST request with 400 Bad Request because a value in the request could not be read.")]
+    private partial void LogRequestValueCouldNotBeRead(Exception exception);
 }
