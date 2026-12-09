@@ -21,6 +21,32 @@ namespace ModelContextProtocol.Server;
 /// provide the same level of configuration flexibility.
 /// </para>
 /// </remarks>
+/// <example>
+/// When wrapping an unannotated method that takes a string parameter named <c>city</c>
+/// and returns an object with a string <c>forecast</c> property, describe the parameter
+/// through <see cref="SchemaCreateOptions"/> and describe the structured result in its schema:
+/// <code>
+/// var tool = McpServerTool.Create(method, target, new McpServerToolCreateOptions
+/// {
+///     Description = "Get a forecast for a city.",
+///     SchemaCreateOptions = new AIJsonSchemaCreateOptions
+///     {
+///         ParameterDescriptionProvider = parameter =>
+///             parameter.Name == "city" ? "City name, such as Leeds." : null,
+///     },
+///     UseStructuredContent = true,
+///     OutputSchema = JsonSerializer.SerializeToElement(new
+///     {
+///         type = "object",
+///         description = "The forecast for the requested city.",
+///         properties = new { forecast = new { type = "string" } },
+///         required = new[] { "forecast" },
+///     }),
+/// });
+/// </code>
+/// The explicit schema describes the value the method returns; it does not change that value.
+/// For a text-only result, put the return description in <see cref="Description"/> instead.
+/// </example>
 public sealed class McpServerToolCreateOptions
 {
     /// <summary>
