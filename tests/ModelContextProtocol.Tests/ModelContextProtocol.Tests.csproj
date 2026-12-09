@@ -41,6 +41,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\ModelContextProtocol\Server\DistributedCacheEventIdFormatter.cs" Link="DistributedCacheEventIdFormatter.cs" />
+    <Compile Include="..\..\src\ModelContextProtocol.Core\Protocol\JsonRpcFrameScanner.cs" Link="JsonRpcFrameScanner.cs" />
+    <Compile Include="..\..\src\ModelContextProtocol.Core\Server\CancellableStdinStream.cs" Link="CancellableStdinStream.cs" />
     <Compile Include="..\..\src\ModelContextProtocol.Extensions.Skills\SkillFrontmatter.cs" Link="SkillFrontmatter.cs" />
     <Compile Include="..\..\samples\SkillsServer\DatabaseStyleHandlers.cs" Link="Samples\DatabaseStyleHandlers.cs" />
   </ItemGroup>
