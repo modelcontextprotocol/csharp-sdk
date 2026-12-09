@@ -103,9 +103,69 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
                     };
                 }
 
+                // Prompt arguments are strings on the wire, so a client sends a boolean as "true" or "false".
+                // Numbers sent as strings already bind through JsonNumberHandling.AllowReadingFromString,
+                // but System.Text.Json has no equivalent for booleans.
+                if (pi.Name is not null && (pi.ParameterType == typeof(bool) || pi.ParameterType == typeof(bool?)))
+                {
+                    return new()
+                    {
+                        BindParameter = BindBooleanParameter,
+                    };
+                }
+
                 return default;
             },
         };
+
+    private static object? BindBooleanParameter(ParameterInfo pi, AIFunctionArguments args)
+    {
+        // Use the name and default value the prompt's schema advertises, as AIFunctionFactory does for other parameters.
+        string name = GetArgumentName(pi);
+        if (!args.TryGetValue(name, out object? value))
+        {
+            return TryGetEffectiveDefaultValue(pi, out object? defaultValue) ? defaultValue :
+                throw new McpProtocolException($"Missing a value for the required parameter '{name}'.", McpErrorCode.InvalidParams);
+        }
+
+        bool isNullable = pi.ParameterType == typeof(bool?);
+        return value switch
+        {
+            bool boolean => boolean,
+            string text when bool.TryParse(text, out bool parsed) => parsed,
+            JsonElement { ValueKind: JsonValueKind.True } => true,
+            JsonElement { ValueKind: JsonValueKind.False } => false,
+            JsonElement { ValueKind: JsonValueKind.String } element when bool.TryParse(element.GetString(), out bool parsed) => parsed,
+            null when isNullable => null,
+            JsonElement { ValueKind: JsonValueKind.Null } when isNullable => null,
+            _ => throw new McpProtocolException($"The value for the parameter '{name}' must be true or false.", McpErrorCode.InvalidParams),
+        };
+    }
+
+#pragma warning disable MEAI001 // AIParameterNameAttribute is experimental.
+    private static string GetArgumentName(ParameterInfo pi) =>
+        pi.GetCustomAttribute<AIParameterNameAttribute>(inherit: true)?.Name ?? pi.Name!;
+#pragma warning restore MEAI001
+
+    // A [DefaultValue] attribute takes precedence over the parameter's declared default value, and an optional
+    // parameter without either defaults to null, matching how the prompt's schema marks arguments as optional.
+    private static bool TryGetEffectiveDefaultValue(ParameterInfo pi, out object? defaultValue)
+    {
+        if (pi.GetCustomAttribute<DefaultValueAttribute>(inherit: true) is { } attribute)
+        {
+            defaultValue = attribute.Value;
+            return true;
+        }
+
+        if (pi.HasDefaultValue || pi.IsOptional)
+        {
+            defaultValue = pi.HasDefaultValue ? pi.DefaultValue : null;
+            return true;
+        }
+
+        defaultValue = null;
+        return false;
+    }
 
     /// <summary>Creates an <see cref="McpServerPrompt"/> that wraps the specified <see cref="AIFunction"/>.</summary>
     public static new AIFunctionMcpServerPrompt Create(AIFunction function, McpServerPromptCreateOptions? options)
