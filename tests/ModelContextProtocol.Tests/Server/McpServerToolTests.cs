@@ -516,6 +516,57 @@ public partial class McpServerToolTests
         AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema.Value, result.StructuredContent);
     }
 
+    [Theory(Skip = "Requires reflection-based serialization", SkipType = typeof(JsonSerializer), SkipUnless = nameof(JsonSerializer.IsReflectionEnabledByDefault))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StructuredOutput_DefaultOptions_IncludesRequiredNullProperties(bool useRecord)
+    {
+        McpServerTool tool = useRecord
+            ? McpServerTool.Create(() => new NullableNoteOrder("42", null), new() { Name = "tool", UseStructuredContent = true })
+            : McpServerTool.Create(() => new NullableNoteParcel { Id = "P-7", Note = null }, new() { Name = "tool", UseStructuredContent = true });
+
+        var result = await tool.InvokeAsync(CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(tool.ProtocolTool.OutputSchema);
+        Assert.Contains(tool.ProtocolTool.OutputSchema.Value.GetProperty("required").EnumerateArray(), e => e.GetString() == "note");
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("note").ValueKind);
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema.Value, result.StructuredContent);
+    }
+
+    [Theory(Skip = "Requires reflection-based serialization", SkipType = typeof(JsonSerializer), SkipUnless = nameof(JsonSerializer.IsReflectionEnabledByDefault))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StructuredOutput_OmitsNullProperties_WhenConfigured(bool useAttribute)
+    {
+        McpServerTool tool = useAttribute
+            ? McpServerTool.Create(() => new OptionalNoteOrder("42"), new() { Name = "tool", UseStructuredContent = true })
+            : McpServerTool.Create(() => new OptionalNoteShipment("S-3"), new()
+            {
+                Name = "tool",
+                UseStructuredContent = true,
+                SerializerOptions = new(McpJsonUtilities.DefaultOptions) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull },
+            });
+
+        var result = await tool.InvokeAsync(CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.False(result.StructuredContent.Value.TryGetProperty("note", out _));
+        AssertMatchesJsonSchema(tool.ProtocolTool.OutputSchema!.Value, result.StructuredContent);
+    }
+
+    public sealed record NullableNoteOrder(string Id, string? Note);
+
+    public sealed class NullableNoteParcel
+    {
+        public required string Id { get; init; }
+        public required string? Note { get; init; }
+    }
+
+    public sealed record OptionalNoteOrder(string Id, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Note = null);
+
+    public sealed record OptionalNoteShipment(string Id, string? Note = null);
+
     [Fact]
     public async Task StructuredOutput_Enabled_VoidReturningTools_ReturnsExpectedSchema()
     {

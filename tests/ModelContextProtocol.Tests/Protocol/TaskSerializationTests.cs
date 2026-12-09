@@ -2,6 +2,7 @@ using ModelContextProtocol.Extensions.Tasks;
 using ModelContextProtocol.Protocol;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace ModelContextProtocol.Tests.Protocol;
 
@@ -42,6 +43,30 @@ public static class TaskSerializationTests
         Assert.Equal("task", deserialized.ResultType);
         Assert.NotNull(deserialized.Meta);
         Assert.Equal("value", (string)deserialized.Meta["key"]!);
+    }
+
+    [Theory]
+    [InlineData(JsonIgnoreCondition.Never, null)]
+    [InlineData(JsonIgnoreCondition.WhenWritingNull, null)]
+    [InlineData(JsonIgnoreCondition.Never, 12345)]
+    [InlineData(JsonIgnoreCondition.WhenWritingNull, 12345)]
+    public static void CreateTaskResult_TimeToLive_RoundTrips(JsonIgnoreCondition ignoreCondition, int? milliseconds)
+    {
+        JsonSerializerOptions options = new(McpTasksJsonContext.Default.Options) { DefaultIgnoreCondition = ignoreCondition };
+        var original = new CreateTaskResult
+        {
+            TaskId = "t1",
+            Status = McpTaskStatus.Working,
+            CreatedAt = DateTimeOffset.UtcNow,
+            LastUpdatedAt = DateTimeOffset.UtcNow,
+            TimeToLive = milliseconds is null ? null : TimeSpan.FromMilliseconds(milliseconds.Value),
+        };
+
+        string json = JsonSerializer.Serialize(original, options);
+        AssertTimeToLive(json, milliseconds);
+        var deserialized = JsonSerializer.Deserialize<CreateTaskResult>(json, options);
+        Assert.NotNull(deserialized);
+        Assert.Equal(original.TimeToLive, deserialized.TimeToLive);
     }
 
     [Fact]
@@ -104,6 +129,31 @@ public static class TaskSerializationTests
     }
 
     #region GetTaskResult Subtypes
+
+    [Theory]
+    [InlineData(JsonIgnoreCondition.Never, null)]
+    [InlineData(JsonIgnoreCondition.WhenWritingNull, null)]
+    [InlineData(JsonIgnoreCondition.Never, 12345)]
+    [InlineData(JsonIgnoreCondition.WhenWritingNull, 12345)]
+    public static void GetTaskResult_TimeToLive_RoundTrips(JsonIgnoreCondition ignoreCondition, int? milliseconds)
+    {
+        JsonSerializerOptions options = new(McpTasksJsonContext.Default.Options) { DefaultIgnoreCondition = ignoreCondition };
+        var original = new WorkingTaskResult
+        {
+            TaskId = "w1",
+            CreatedAt = DateTimeOffset.UtcNow,
+            LastUpdatedAt = DateTimeOffset.UtcNow,
+            TimeToLive = milliseconds is null ? null : TimeSpan.FromMilliseconds(milliseconds.Value),
+        };
+
+        foreach (string json in new[] { JsonSerializer.Serialize<GetTaskResult>(original, options), JsonSerializer.Serialize(original, options) })
+        {
+            AssertTimeToLive(json, milliseconds);
+            var deserialized = Assert.IsType<WorkingTaskResult>(JsonSerializer.Deserialize<GetTaskResult>(json, options));
+            Assert.Equal(original.TimeToLive, deserialized.TimeToLive);
+            Assert.Equal(original.TimeToLive, JsonSerializer.Deserialize<WorkingTaskResult>(json, options)!.TimeToLive);
+        }
+    }
 
     [Fact]
     public static void GetTaskResult_Working_RoundTrip()
@@ -352,6 +402,31 @@ public static class TaskSerializationTests
 
     #region TaskStatusNotificationParams
 
+    [Theory]
+    [InlineData(JsonIgnoreCondition.Never, null)]
+    [InlineData(JsonIgnoreCondition.WhenWritingNull, null)]
+    [InlineData(JsonIgnoreCondition.Never, 12345)]
+    [InlineData(JsonIgnoreCondition.WhenWritingNull, 12345)]
+    public static void TaskStatusNotificationParams_TimeToLive_RoundTrips(JsonIgnoreCondition ignoreCondition, int? milliseconds)
+    {
+        JsonSerializerOptions options = new(McpTasksJsonContext.Default.Options) { DefaultIgnoreCondition = ignoreCondition };
+        var original = new WorkingTaskNotificationParams
+        {
+            TaskId = "n1",
+            CreatedAt = DateTimeOffset.UtcNow,
+            LastUpdatedAt = DateTimeOffset.UtcNow,
+            TimeToLive = milliseconds is null ? null : TimeSpan.FromMilliseconds(milliseconds.Value),
+        };
+
+        foreach (string json in new[] { JsonSerializer.Serialize<TaskStatusNotificationParams>(original, options), JsonSerializer.Serialize(original, options) })
+        {
+            AssertTimeToLive(json, milliseconds);
+            var deserialized = Assert.IsType<WorkingTaskNotificationParams>(JsonSerializer.Deserialize<TaskStatusNotificationParams>(json, options));
+            Assert.Equal(original.TimeToLive, deserialized.TimeToLive);
+            Assert.Equal(original.TimeToLive, JsonSerializer.Deserialize<WorkingTaskNotificationParams>(json, options)!.TimeToLive);
+        }
+    }
+
     [Fact]
     public static void TaskStatusNotificationParams_Working_RoundTrip()
     {
@@ -527,4 +602,18 @@ public static class TaskSerializationTests
     }
 
     #endregion
+
+    private static void AssertTimeToLive(string json, int? milliseconds)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        JsonElement ttl = document.RootElement.GetProperty("ttlMs");
+        if (milliseconds is null)
+        {
+            Assert.Equal(JsonValueKind.Null, ttl.ValueKind);
+        }
+        else
+        {
+            Assert.Equal(milliseconds.Value, ttl.GetInt32());
+        }
+    }
 }
