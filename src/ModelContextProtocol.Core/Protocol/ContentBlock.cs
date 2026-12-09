@@ -354,16 +354,16 @@ public abstract class ContentBlock
             switch (value)
             {
                 case TextContentBlock textContent:
-                    writer.WriteString("text", textContent.Text);
+                    writer.WriteStringSegmented("text"u8, textContent.Text);
                     break;
 
                 case ImageContentBlock imageContent:
-                    writer.WriteString("data", imageContent.Data.Span);
+                    writer.WriteStringSegmented("data"u8, imageContent.Data.Span);
                     writer.WriteString("mimeType", imageContent.MimeType);
                     break;
 
                 case AudioContentBlock audioContent:
-                    writer.WriteString("data", audioContent.Data.Span);
+                    writer.WriteStringSegmented("data"u8, audioContent.Data.Span);
                     writer.WriteString("mimeType", audioContent.MimeType);
                     break;
 
