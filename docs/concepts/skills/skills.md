@@ -17,6 +17,8 @@ methods for discovering skills and obtaining a verifiable manifest of their file
 Skills are provided by the `ModelContextProtocol.Extensions.Skills` package. The implementation follows the
 [Skills extension specification](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx)
 (SEP-2640, extension id `io.modelcontextprotocol/skills`).
+The package depends only on `ModelContextProtocol.Core`, so clients don't need the hosting dependencies. Servers also
+reference `ModelContextProtocol` (for `AddMcpServer()`) or `ModelContextProtocol.AspNetCore`.
 
 > [!IMPORTANT]
 > Skills support is experimental. All public APIs use `[Experimental("MCPEXP005")]`; suppress that diagnostic
