@@ -294,7 +294,8 @@ public static class AIContentExtensions
 
             // Merge the block's _meta into, rather than replace, any properties the conversion has already set,
             // such as the "uri" that converting an embedded resource records. Those describe the content itself,
-            // so they take precedence over a _meta entry with the same key.
+            // so they take precedence over a _meta entry with the same key. AdditionalPropertiesDictionary compares
+            // keys case-insensitively, unlike _meta, so of keys that differ only in case the first one is kept.
             if (content.Meta is { } meta)
             {
                 AdditionalPropertiesDictionary additionalProperties = ac.AdditionalProperties ??= [];

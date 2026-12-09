@@ -48,19 +48,44 @@ public class AIContentExtensionsTests
         Assert.Equal("crawler", Assert.IsAssignableFrom<JsonNode>(aiContent.AdditionalProperties["source"]).GetValue<string>());
     }
 
-    [Fact]
-    public void EmbeddedResourceBlock_WithUriKeyInMeta_ToAIContent_ResourceUriTakesPrecedence()
+    [Theory]
+    [InlineData("uri")]
+    [InlineData("URI")] // AdditionalPropertiesDictionary compares keys case-insensitively.
+    public void EmbeddedResourceBlock_WithUriKeyInMeta_ToAIContent_ResourceUriTakesPrecedence(string metaKey)
     {
         var block = new EmbeddedResourceBlock
         {
             Resource = new BlobResourceContents { Uri = "file:///actual.bin", Blob = "AAEC"u8.ToArray() },
-            Meta = new JsonObject { ["uri"] = "file:///from-meta.bin" },
+            Meta = new JsonObject { [metaKey] = "file:///from-meta.bin" },
         };
 
         var aiContent = block.ToAIContent();
 
         Assert.NotNull(aiContent);
-        Assert.Equal("file:///actual.bin", aiContent.AdditionalProperties?["uri"]);
+        Assert.NotNull(aiContent.AdditionalProperties);
+        var property = Assert.Single(aiContent.AdditionalProperties);
+        Assert.Equal("uri", property.Key);
+        Assert.Equal("file:///actual.bin", property.Value);
+    }
+
+    [Fact]
+    public void ContentBlock_WithMetaKeysDifferingOnlyInCase_ToAIContent_KeepsFirstKey()
+    {
+        // _meta is a case-sensitive JsonObject, but AdditionalPropertiesDictionary compares keys case-insensitively.
+        var block = JsonSerializer.Deserialize<ContentBlock>(
+            """{"type":"text","text":"hello","_meta":{"source":"first","Source":"second"}}""",
+            McpJsonUtilities.DefaultOptions);
+
+        Assert.NotNull(block);
+        Assert.Equal(2, block.Meta?.Count);
+
+        var aiContent = block.ToAIContent();
+
+        Assert.NotNull(aiContent);
+        Assert.NotNull(aiContent.AdditionalProperties);
+        var property = Assert.Single(aiContent.AdditionalProperties);
+        Assert.Equal("source", property.Key);
+        Assert.Equal("first", Assert.IsAssignableFrom<JsonNode>(property.Value).GetValue<string>());
     }
 
     [Fact]
