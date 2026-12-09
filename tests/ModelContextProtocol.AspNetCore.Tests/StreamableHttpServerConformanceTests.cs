@@ -194,6 +194,25 @@ public class StreamableHttpServerConformanceTests(ITestOutputHelper outputHelper
     }
 
     [Fact]
+    public async Task PostRequest_Succeeds_WithUnknownTopLevelMember_AndChunkedBody()
+    {
+        await StartAsync();
+
+        // Unknown top-level JSON-RPC members must be ignored however the body is framed. On .NET 10, reading a chunked
+        // body through HttpRequest.BodyReader gives the JsonRpcMessage converter a reader that is not the final block (#2089).
+        using var request = new HttpRequestMessage(HttpMethod.Post, "")
+        {
+            Content = JsonContent("""
+                {"jsonrpc":"2.0","id":1,"method":"initialize","trace":{"a":"b"},"params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"IntegrationTestClient","version":"1.0.0"}}}
+                """),
+        };
+        request.Headers.TransferEncodingChunked = true;
+
+        using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
     public async Task PostRequest_Succeeds_WithValidProtocolVersionHeader()
     {
         await StartAsync();
