@@ -1506,4 +1506,128 @@ public partial class McpServerToolTests
             [McpHeader("Count")] ulong count)
             => "result";
     }
+
+    public enum IssueStatus { Open, Closed }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("42")]
+    [InlineData("-7")]
+    [InlineData("\"1\"")]
+    [InlineData("\"42\"")]
+    public async Task EnumParameter_RejectsIntegerValues(string statusJson)
+    {
+        if (!JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            return;
+        }
+
+        Mock<McpServer> mockServer = new();
+        bool invoked = false;
+
+        McpServerTool singleTool = McpServerTool.Create((IssueStatus status) =>
+        {
+            invoked = true;
+            return $"{status} issues";
+        });
+
+        McpServerTool nullableTool = McpServerTool.Create((IssueStatus? status) =>
+        {
+            invoked = true;
+            return $"{status} issues";
+        });
+
+        McpServerTool arrayTool = McpServerTool.Create((IssueStatus[] statuses) =>
+        {
+            invoked = true;
+            return string.Join(",", statuses);
+        });
+
+        await Assert.ThrowsAsync<JsonException>(async () => await singleTool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(mockServer.Object, CreateTestJsonRpcRequest(), new()
+            {
+                Name = "",
+                Arguments = new Dictionary<string, JsonElement>
+                {
+                    ["status"] = JsonDocument.Parse(statusJson).RootElement,
+                },
+            }),
+            TestContext.Current.CancellationToken));
+
+        await Assert.ThrowsAsync<JsonException>(async () => await nullableTool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(mockServer.Object, CreateTestJsonRpcRequest(), new()
+            {
+                Name = "",
+                Arguments = new Dictionary<string, JsonElement>
+                {
+                    ["status"] = JsonDocument.Parse(statusJson).RootElement,
+                },
+            }),
+            TestContext.Current.CancellationToken));
+
+        await Assert.ThrowsAsync<JsonException>(async () => await arrayTool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(mockServer.Object, CreateTestJsonRpcRequest(), new()
+            {
+                Name = "",
+                Arguments = new Dictionary<string, JsonElement>
+                {
+                    ["statuses"] = JsonDocument.Parse($"[{statusJson}]").RootElement,
+                },
+            }),
+            TestContext.Current.CancellationToken));
+
+        Assert.False(invoked);
+    }
+
+    [Fact]
+    public async Task EnumParameter_AcceptsValidStringValues()
+    {
+        if (!JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            return;
+        }
+
+        Mock<McpServer> mockServer = new();
+
+        McpServerTool singleTool = McpServerTool.Create((IssueStatus status) => $"{status} issues");
+        McpServerTool nullableTool = McpServerTool.Create((IssueStatus? status) => status?.ToString() ?? "none");
+        McpServerTool arrayTool = McpServerTool.Create((IssueStatus[] statuses) => string.Join(",", statuses));
+
+        var singleResult = await singleTool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(mockServer.Object, CreateTestJsonRpcRequest(), new()
+            {
+                Name = "",
+                Arguments = new Dictionary<string, JsonElement>
+                {
+                    ["status"] = JsonDocument.Parse("\"Closed\"").RootElement,
+                },
+            }),
+            TestContext.Current.CancellationToken);
+        Assert.Equal("Closed issues", Assert.IsType<TextContentBlock>(Assert.Single(singleResult.Content)).Text);
+
+        var nullableResult = await nullableTool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(mockServer.Object, CreateTestJsonRpcRequest(), new()
+            {
+                Name = "",
+                Arguments = new Dictionary<string, JsonElement>
+                {
+                    ["status"] = JsonDocument.Parse("null").RootElement,
+                },
+            }),
+            TestContext.Current.CancellationToken);
+        Assert.Equal("none", Assert.IsType<TextContentBlock>(Assert.Single(nullableResult.Content)).Text);
+
+        var arrayResult = await arrayTool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(mockServer.Object, CreateTestJsonRpcRequest(), new()
+            {
+                Name = "",
+                Arguments = new Dictionary<string, JsonElement>
+                {
+                    ["statuses"] = JsonDocument.Parse("""["Open","Closed"]""").RootElement,
+                },
+            }),
+            TestContext.Current.CancellationToken);
+        Assert.Equal("Open,Closed", Assert.IsType<TextContentBlock>(Assert.Single(arrayResult.Content)).Text);
+    }
 }

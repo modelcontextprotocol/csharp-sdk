@@ -12,7 +12,7 @@ namespace ModelContextProtocol.Extensions.Tasks;
 /// <see href="https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2663-tasks-extension.md">SEP-2663</see>
 /// specification for details.
 /// </remarks>
-[JsonConverter(typeof(JsonStringEnumConverter<McpTaskStatus>))]
+[JsonConverter(typeof(DisallowIntegerJsonStringEnumConverter<McpTaskStatus>))]
 public enum McpTaskStatus
 {
     /// <summary>
