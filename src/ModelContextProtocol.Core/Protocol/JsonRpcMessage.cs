@@ -140,8 +140,13 @@ public abstract class JsonRpcMessage
                         break;
 
                     default:
-                        // Skip unknown properties
-                        reader.Skip();
+                        // Skip unknown properties. Use TrySkip: Skip throws on a non-final reader (e.g. when deserializing
+                        // from a PipeReader that has not completed) even though the value is fully buffered.
+                        if (!reader.TrySkip())
+                        {
+                            throw new JsonException("Unexpected end of JSON while skipping an unknown property");
+                        }
+
                         break;
                 }
             }
