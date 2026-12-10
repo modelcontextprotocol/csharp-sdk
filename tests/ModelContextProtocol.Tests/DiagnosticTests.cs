@@ -173,6 +173,102 @@ public class DiagnosticTests
     }
 
     [Fact]
+    public async Task Session_ErrorStatusDescription_DoesNotContainToolContentOrExceptionMessage()
+    {
+        var activities = new List<Activity>();
+
+        using (var tracerProvider = OpenTelemetry.Sdk.CreateTracerProviderBuilder()
+            .AddSource("Experimental.ModelContextProtocol")
+            .AddInMemoryExporter(activities)
+            .Build())
+        {
+            await RunConnected(async (client, server) =>
+            {
+                var result = await client.CallToolAsync("ReturnErrorResult", cancellationToken: TestContext.Current.CancellationToken);
+                Assert.True(result.IsError);
+                await Assert.ThrowsAsync<McpProtocolException>(async () => await client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken));
+                await Assert.ThrowsAsync<McpProtocolException>(async () => await client.ListResourcesAsync(cancellationToken: TestContext.Current.CancellationToken));
+                await Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync("does-not-exist", cancellationToken: TestContext.Current.CancellationToken));
+            }, []);
+
+            await WaitForAsync(() =>
+                activities.Any(a => a.DisplayName == "tools/call ReturnErrorResult" && a.Kind == ActivityKind.Server) &&
+                activities.Any(a => a.DisplayName == "prompts/list" && a.Kind == ActivityKind.Server) &&
+                activities.Any(a => a.DisplayName == "resources/list" && a.Kind == ActivityKind.Server) &&
+                activities.Any(a => a.DisplayName == "tools/call does-not-exist" && a.Kind == ActivityKind.Server));
+        }
+
+        // isError tool results: error.type=tool_error marks the failure; the content must not be copied into the status.
+        foreach (var kind in new[] { ActivityKind.Client, ActivityKind.Server })
+        {
+            var errorResultCall = Assert.Single(activities, a => a.DisplayName == "tools/call ReturnErrorResult" && a.Kind == kind);
+            Assert.Equal(ActivityStatusCode.Error, errorResultCall.Status);
+            Assert.Null(errorResultCall.StatusDescription);
+            Assert.Equal("tool_error", errorResultCall.Tags.Single(t => t.Key == "error.type").Value);
+        }
+
+        // Exceptions that aren't McpException: the exception message must not be copied into the status.
+        var listPromptsServer = Assert.Single(activities, a => a.DisplayName == "prompts/list" && a.Kind == ActivityKind.Server);
+        Assert.Equal(ActivityStatusCode.Error, listPromptsServer.Status);
+        Assert.Null(listPromptsServer.StatusDescription);
+        Assert.Equal(typeof(InvalidOperationException).FullName, listPromptsServer.Tags.Single(t => t.Key == "error.type").Value);
+
+        // McpException: its message is sent as the JSON-RPC error message, so it is kept.
+        var listResourcesServer = Assert.Single(activities, a => a.DisplayName == "resources/list" && a.Kind == ActivityKind.Server);
+        Assert.Equal(ActivityStatusCode.Error, listResourcesServer.Status);
+        Assert.Equal("visible mcp error", listResourcesServer.StatusDescription);
+
+        // McpProtocolException: the message is the JSON-RPC error message, which is kept.
+        var doesNotExistServer = Assert.Single(activities, a => a.DisplayName == "tools/call does-not-exist" && a.Kind == ActivityKind.Server);
+        Assert.Equal(ActivityStatusCode.Error, doesNotExistServer.Status);
+        Assert.NotNull(doesNotExistServer.StatusDescription);
+
+        Assert.DoesNotContain(activities, a => a.StatusDescription?.Contains("secret") is true);
+    }
+
+    [Fact]
+    public async Task Session_HttpTransportFailure_DoesNotCopyResponseBodyIntoClientSpanStatus()
+    {
+        // HTTP client transports throw HttpRequestException with the response body in the message when a POST fails.
+        // That message must not end up in the client span's status description.
+        var activities = new List<Activity>();
+
+        using (var tracerProvider = OpenTelemetry.Sdk.CreateTracerProviderBuilder()
+            .AddSource("Experimental.ModelContextProtocol")
+            .AddInMemoryExporter(activities)
+            .Build())
+        {
+            Pipe clientToServerPipe = new(), serverToClientPipe = new();
+            StreamServerTransport serverTransport = new(clientToServerPipe.Reader.AsStream(), serverToClientPipe.Writer.AsStream());
+            StreamClientTransport innerTransport = new(clientToServerPipe.Writer.AsStream(), serverToClientPipe.Reader.AsStream());
+            var clientTransport = new FailingPostClientTransport(innerTransport, RequestMethods.PromptsList);
+
+            Task serverTask;
+
+            await using (McpServer server = McpServer.Create(serverTransport, new()))
+            {
+                serverTask = server.RunAsync(TestContext.Current.CancellationToken);
+
+                await using (McpClient client = await TestMcpClient.CreateAsync(
+                    clientTransport,
+                    cancellationToken: TestContext.Current.CancellationToken))
+                {
+                    await Assert.ThrowsAsync<HttpRequestException>(async () =>
+                        await client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken));
+                }
+            }
+
+            await serverTask;
+        }
+
+        var clientSpan = Assert.Single(activities, a => a.DisplayName == "prompts/list" && a.Kind == ActivityKind.Client);
+        Assert.Equal(ActivityStatusCode.Error, clientSpan.Status);
+        Assert.Null(clientSpan.StatusDescription);
+        Assert.Equal(typeof(HttpRequestException).FullName, clientSpan.Tags.Single(t => t.Key == "error.type").Value);
+        Assert.DoesNotContain(activities, a => a.StatusDescription?.Contains("secret") is true);
+    }
+
+    [Fact]
     public async Task Session_McpAttributesAddedToOuterExecuteToolActivity()
     {
         // This test simulates the scenario where FunctionInvokingChatClient creates an outer
@@ -241,7 +337,13 @@ public class DiagnosticTests
                 ToolCollection = [
                     McpServerTool.Create((int amount) => amount * 2, new() { Name = "DoubleValue", Description = "Doubles the value." }),
                     McpServerTool.Create(() => { throw new Exception("boom"); }, new() { Name = "Throw", Description = "Throws error." }),
-                ]
+                    McpServerTool.Create(() => new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = "secret tool content" }] }, new() { Name = "ReturnErrorResult", Description = "Returns an error result." }),
+                ],
+                Handlers = new()
+                {
+                    ListPromptsHandler = (request, ct) => throw new InvalidOperationException("secret exception message"),
+                    ListResourcesHandler = (request, ct) => throw new McpException("visible mcp error"),
+                },
             }))
         {
             serverTask = server.RunAsync(TestContext.Current.CancellationToken);
@@ -271,6 +373,28 @@ public class DiagnosticTests
         {
             throw new Xunit.Sdk.XunitException(failureMessage ?? $"Condition was not met within {timeoutMs}ms.");
         }
+    }
+}
+
+/// <summary>Wraps a client transport and fails sends of a given request method with an HttpRequestException carrying a response body.</summary>
+file sealed class FailingPostClientTransport(IClientTransport inner, string failingMethod) : IClientTransport
+{
+    public string Name => inner.Name;
+
+    public async Task<ITransport> ConnectAsync(CancellationToken cancellationToken = default) =>
+        new FailingPostTransport(await inner.ConnectAsync(cancellationToken), failingMethod);
+
+    private sealed class FailingPostTransport(ITransport inner, string failingMethod) : ITransport
+    {
+        public string? SessionId => inner.SessionId;
+        public System.Threading.Channels.ChannelReader<JsonRpcMessage> MessageReader => inner.MessageReader;
+
+        public Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default) =>
+            message is JsonRpcRequest request && request.Method == failingMethod
+                ? throw new HttpRequestException("secret response body", null, System.Net.HttpStatusCode.InternalServerError)
+                : inner.SendMessageAsync(message, cancellationToken);
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }
 
