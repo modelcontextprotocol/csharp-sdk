@@ -3,7 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <System8Version>8.0.29</System8Version>
     <System9Version>9.0.18</System9Version>
-    <System10Version>10.0.14</System10Version>
+    <System10Version>10.0.16</System10Version>
     <MicrosoftExtensionsVersion>10.11.0</MicrosoftExtensionsVersion>
   </PropertyGroup>
 
@@ -20,12 +20,11 @@
   <!-- Product dependencies < .NET 10 -->
   <ItemGroup Condition="!$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net10.0'))">
     <PackageVersion Include="System.Net.ServerSentEvents" Version="$(System10Version)" />
-    <!-- Pinned above $(System10Version) for CVE-2026-128145 and CVE-2026-136570. Referenced directly by every
-         pre-.NET 10 target so the packed dependency floor covers consumers that would otherwise get 10.0.13
-         transitively from Microsoft.Extensions.AI.Abstractions. System.Text.Json 10.0.16 requires the matching
-         System.IO.Pipelines version. -->
-    <PackageVersion Include="System.IO.Pipelines" Version="10.0.16" />
-    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
+    <!-- System.Text.Json is referenced directly by every pre-.NET 10 target so the packed dependency floor covers
+         CVE-2026-128145 and CVE-2026-136570 for consumers that would otherwise get an older version transitively
+         from Microsoft.Extensions.AI.Abstractions. -->
+    <PackageVersion Include="System.IO.Pipelines" Version="$(System10Version)" />
+    <PackageVersion Include="System.Text.Json" Version="$(System10Version)" />
   </ItemGroup>
 
   <!-- Product dependencies .NET Standard -->
@@ -75,7 +74,7 @@
     </PackageVersion>
     <!-- Overrides the vulnerable 10.0.2 that Microsoft.IdentityModel.Tokens brings in via JwtBearer (CVE-2026-128145).
          Referenced by ModelContextProtocol.AspNetCore.Tests and the ProtectedMcpServer sample; not a shipped SDK dependency. -->
-    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(System10Version)" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="$(MicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="$(System10Version)" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="$(System10Version)" />
