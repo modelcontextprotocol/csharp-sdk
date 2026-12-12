@@ -73,7 +73,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageVersion>
-    <!-- Overrides the vulnerable 10.0.2 that Microsoft.IdentityModel.Tokens brings in via JwtBearer (CVE-2026-128145). -->
+    <!-- Overrides the vulnerable 10.0.2 that Microsoft.IdentityModel.Tokens brings in via JwtBearer (CVE-2026-128145).
+         Referenced by ModelContextProtocol.AspNetCore.Tests and the ProtectedMcpServer sample; not a shipped SDK dependency. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="$(MicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="$(System10Version)" />
