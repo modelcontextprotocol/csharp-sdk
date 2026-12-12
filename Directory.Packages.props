@@ -20,6 +20,12 @@
   <!-- Product dependencies < .NET 10 -->
   <ItemGroup Condition="!$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net10.0'))">
     <PackageVersion Include="System.Net.ServerSentEvents" Version="$(System10Version)" />
+    <!-- Pinned above $(System10Version) for CVE-2026-128145 and CVE-2026-136570. Referenced directly by every
+         pre-.NET 10 target so the packed dependency floor covers consumers that would otherwise get 10.0.13
+         transitively from Microsoft.Extensions.AI.Abstractions. System.Text.Json 10.0.16 requires the matching
+         System.IO.Pipelines version. -->
+    <PackageVersion Include="System.IO.Pipelines" Version="10.0.16" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
   <!-- Product dependencies .NET Standard -->
@@ -28,14 +34,11 @@
     <PackageVersion Include="Microsoft.Bcl.TimeProvider" Version="8.0.1" />
     <PackageVersion Include="System.Collections.Immutable" Version="$(System10Version)" />
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="$(System10Version)" />
-    <PackageVersion Include="System.IO.Pipelines" Version="$(System10Version)" />
-    <PackageVersion Include="System.Text.Json" Version="$(System10Version)" />
     <PackageVersion Include="System.Threading.Channels" Version="$(System10Version)" />
   </ItemGroup>
 
   <!-- Product dependencies .NET 8 -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
-    <PackageVersion Include="System.IO.Pipelines" Version="$(System10Version)" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(System8Version)" />
   </ItemGroup>
 
@@ -70,6 +73,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageVersion>
+    <!-- Overrides the vulnerable 10.0.2 that Microsoft.IdentityModel.Tokens brings in via JwtBearer (CVE-2026-128145). -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="$(MicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="$(System10Version)" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="$(System10Version)" />
