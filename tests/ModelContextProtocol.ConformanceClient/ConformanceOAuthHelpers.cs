@@ -47,6 +47,7 @@ internal sealed class ConformanceContext
 internal static class ConformanceOAuthHelpers
 {
     private const string ClientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+    private const string JwtBearerGrantType = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 
     public static async Task<string> AcquireClientCredentialsTokenAsync(
         Uri resourceUri,
@@ -123,6 +124,38 @@ internal static class ConformanceOAuthHelpers
             new Uri(discovery.AuthorizationServer),
             cancellationToken).ConfigureAwait(false);
         return tokens.AccessToken;
+    }
+
+    public static async Task<string> AcquireWorkloadIdentityTokenAsync(
+        Uri resourceUri,
+        ConformanceContext context,
+        CancellationToken cancellationToken)
+    {
+        using var httpClient = new HttpClient();
+        var discovery = await DiscoverAsync(httpClient, resourceUri, cancellationToken).ConfigureAwait(false);
+
+        // RFC 7523 JWT-bearer grant with the workload JWT as the assertion. The scenario's
+        // authorization server only supports the "none" token endpoint auth method, so the
+        // client_id is sent in the request body.
+        Dictionary<string, string> formFields = new()
+        {
+            ["grant_type"] = JwtBearerGrantType,
+            ["assertion"] = context.GetRequiredString("valid_jwt"),
+            ["client_id"] = context.GetRequiredString("client_id"),
+            ["resource"] = discovery.Resource,
+        };
+
+        if (discovery.Scopes.Count > 0)
+        {
+            formFields["scope"] = string.Join(" ", discovery.Scopes);
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, discovery.TokenEndpoint)
+        {
+            Content = new FormUrlEncodedContent(formFields),
+        };
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        return await ReadAccessTokenAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
     public static HttpClient CreateBearerHttpClient(string accessToken)
@@ -274,7 +307,7 @@ internal static class ConformanceOAuthHelpers
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException(
-                $"Client credentials token request failed with status {(int)response.StatusCode}: {body}");
+                $"Token request failed with status {(int)response.StatusCode}: {body}");
         }
 
         using var document = JsonDocument.Parse(body);
