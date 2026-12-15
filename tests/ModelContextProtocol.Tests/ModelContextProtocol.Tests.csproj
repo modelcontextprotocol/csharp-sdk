@@ -16,7 +16,7 @@
     <DefineConstants>$(DefineConstants);MCP_TEST_TIME_PROVIDER</DefineConstants>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <!-- For better test coverage, only disable reflection in one of the targets -->
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
@@ -54,13 +54,13 @@
     <Compile Include="..\..\src\Common\Polyfills\System\IdHelpers.cs" Link="Polyfills\IdHelpers.cs" />
   </ItemGroup>
 
-  <!-- The SkillsClient sample (.NET 8) verifies fetched frontmatter with this reader; compile it here to test it. -->
+  <!-- The SkillsClient sample (.NET 10) verifies fetched frontmatter with this reader; compile it here to test it. -->
   <ItemGroup Condition="'$(TargetFramework)' != 'net472'">
     <Compile Include="..\..\samples\SkillsClient\YamlFrontmatterReader.cs" Link="Samples\YamlFrontmatterReader.cs" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
-  <!-- The EverythingServer sample (.NET 9) shares its handlers through EverythingServer.Core; compile them here to test them. -->
+  <!-- The EverythingServer sample (.NET 10) shares its handlers through EverythingServer.Core; compile them here to test them. -->
   <ItemGroup Condition="'$(TargetFramework)' != 'net472'">
     <Compile Include="..\..\samples\EverythingServer.Core\**\*.cs" Link="Samples\EverythingServer\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

@@ -22,7 +22,7 @@ public class EverythingServerSubscriptionTests : ClientServerTestBase
     public EverythingServerSubscriptionTests(ITestOutputHelper testOutputHelper)
         : base(testOutputHelper, startServer: false)
     {
-        // The sample's tools rely on reflection-based serialization, which the net9.0 test build disables.
+        // The sample's tools rely on reflection-based serialization, which the net10.0 test build disables.
         Assert.SkipUnless(JsonSerializer.IsReflectionEnabledByDefault, "The EverythingServer sample requires reflection-based serialization.");
 
         McpServerBuilder.AddEverythingMcpHandlers(new() { ["stdio"] = _stdioSubscriptions });
