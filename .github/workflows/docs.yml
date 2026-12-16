@@ -112,7 +112,13 @@ jobs:
           wt="$ROOT/../work-$slug"
           git worktree add --detach "$wt" "$sha"
 
-          make -C "$wt" generate-docs
+          if [[ "$DOCS_SOURCE" == "release-tags" ]]; then
+            # DocFX treats audit warnings as errors, and published tags cannot
+            # update their dependencies. This build publishes HTML, not packages.
+            NuGetAudit=false make -C "$wt" generate-docs
+          else
+            make -C "$wt" generate-docs
+          fi
 
           mkdir -p "$COMBINED/$slug"
           cp -a "$wt/artifacts/_site/." "$COMBINED/$slug/"
