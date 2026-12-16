@@ -275,7 +275,7 @@ If the tool is already installed, update it with `dotnet tool update` using the 
    unhandled exception, return zero, and write no report. A same-version smoke comparison should
    generate a report with no assembly changes before using the tool for release evidence.
 
-5. **Repeat for other target frameworks** if a more comprehensive report is desired (e.g., `net10.0`, `netstandard2.0`). At minimum, diff the highest TFM (`net11.0`).
+5. **Repeat for other target frameworks** if a more comprehensive report is desired (e.g., `net10.0`, `netstandard2.0`). At minimum, diff the highest TFM present in both the baseline and the new package (`net10.0` for 2.4.x → 2.5.0).
 
 ### Per-Package Reports
 
