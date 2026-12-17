@@ -47,7 +47,7 @@ compatibility with the down-level implementation: a v2 Tasks client or server do
 
 ## Breaking changes
 
-The 2.0.0 SDK will be a stable release after its general availability release. The SDK follows Semantic Versioning, and breaking changes against stable releases require increments to the MAJOR version, except for narrowly scoped, explicitly approved corrective nullability changes as described below.
+The 2.0.0 SDK will be a stable release after its general availability release. The SDK follows Semantic Versioning, and breaking changes against stable releases require increments to the MAJOR version, except for narrowly scoped, explicitly approved corrective nullability changes and the removal of out-of-support target frameworks, as described below.
 
 If feasible, the SDK will support all versions of the MCP spec. However, if breaking changes to the spec make this infeasible, preference will be given to the most recent version of the MCP spec. This would be considered a breaking change necessitating a new MAJOR version.
 
@@ -75,6 +75,19 @@ annotation does not by itself justify changing established behavior.
 Approved exceptions retain the `breaking-change` label and release-note
 guidance describing the affected scenarios, possible build impact, and
 migration. Other breaking changes remain subject to the MAJOR-version rule.
+
+### Out-of-support target frameworks
+
+The SDK targets .NET versions that are currently supported by Microsoft, along
+with .NET Standard 2.0 for .NET Framework and other runtimes. When a .NET version
+reaches end of support, its target framework may be removed in a MINOR release.
+
+Consumers on an out-of-support .NET version will either be unable to restore the
+new version, or will resolve the .NET Standard 2.0 assets with build warnings
+from dependencies that no longer support that framework. These changes are labeled
+`breaking-change`, and their releases include release-note guidance recommending a
+supported .NET version. The previous MINOR release is not serviced further, as
+described in the [supported versions policy](#supported-versions).
 
 ### Specification schema changes
 
