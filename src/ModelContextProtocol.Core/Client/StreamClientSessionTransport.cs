@@ -15,6 +15,7 @@ internal class StreamClientSessionTransport : TransportBase
     private readonly TextReader _serverOutput;
     private readonly Stream _serverInputStream;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly CancellationTokenSource _closeInputCts = new();
     private readonly CancellationTokenSource _shutdownCts = new();
     private Task? _readTask;
 
@@ -80,10 +81,16 @@ internal class StreamClientSessionTransport : TransportBase
         using var _ = await _sendLock.LockAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_closeInputCts.IsCancellationRequested)
+            {
+                throw new IOException("The server's input has been closed.");
+            }
+
+            using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closeInputCts.Token);
             var json = JsonSerializer.SerializeToUtf8Bytes(message, McpJsonUtilities.JsonContext.Default.JsonRpcMessage);
-            await _serverInputStream.WriteAsync(json, cancellationToken).ConfigureAwait(false);
-            await _serverInputStream.WriteAsync(s_newlineBytes, cancellationToken).ConfigureAwait(false);
-            await _serverInputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await _serverInputStream.WriteAsync(json, writeCts.Token).ConfigureAwait(false);
+            await _serverInputStream.WriteAsync(s_newlineBytes, writeCts.Token).ConfigureAwait(false);
+            await _serverInputStream.FlushAsync(writeCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -93,6 +100,31 @@ internal class StreamClientSessionTransport : TransportBase
         {
             LogTransportSendFailed(Name, id, ex);
             throw new IOException("Failed to send message.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Closes the server's input. A send that starts after this fails without writing.
+    /// </summary>
+    /// <remarks>
+    /// On Unix, disposing the pipe while a first write is still creating its socket hangs that write forever, so a
+    /// write in progress is cancelled and the input is disposed once the send lock is free. A write that cancellation
+    /// cannot stop still has the input disposed under it after <paramref name="timeout"/>.
+    /// </remarks>
+    private protected async Task CloseServerInputAsync(TimeSpan timeout)
+    {
+        await _closeInputCts.CancelAsync().ConfigureAwait(false);
+        bool locked = await _sendLock.WaitAsync(timeout).ConfigureAwait(false);
+        try
+        {
+            _serverInputStream.Dispose();
+        }
+        finally
+        {
+            if (locked)
+            {
+                _sendLock.Release();
+            }
         }
     }
 
