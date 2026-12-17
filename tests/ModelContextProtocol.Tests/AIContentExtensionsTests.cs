@@ -160,6 +160,18 @@ public class AIContentExtensionsTests
 
         Assert.Equal("call_123", toolResult.ToolUseId);
         var text = Assert.IsType<TextContentBlock>(Assert.Single(toolResult.Content));
+        Assert.Equal("Weather in Paris: sunny", text.Text);
+    }
+
+    [Fact]
+    public void ToContentBlock_FunctionResultWithJsonElementStringResult_TextIsSerializedJson()
+    {
+        JsonElement value = JsonSerializer.SerializeToElement("Weather in Paris: sunny", McpJsonUtilities.DefaultOptions);
+        FunctionResultContent functionResult = new("call_123", value);
+
+        var toolResult = Assert.IsType<ToolResultContentBlock>(functionResult.ToContentBlock());
+
+        var text = Assert.IsType<TextContentBlock>(Assert.Single(toolResult.Content));
         Assert.Equal("\"Weather in Paris: sunny\"", text.Text);
     }
 
