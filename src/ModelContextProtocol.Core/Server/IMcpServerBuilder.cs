@@ -12,8 +12,12 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// and server transports, allowing for comprehensive server configuration through a chain of method calls.
 /// </para>
 /// <para>
-/// The builder is obtained from the <see cref="McpServerServiceCollectionExtensions.AddMcpServer"/> extension
-/// method and provides access to the underlying service collection via the <see cref="Services"/> property.
+/// The builder is obtained from the <c>AddMcpServer</c> extension method in the <c>ModelContextProtocol</c> package
+/// and provides access to the underlying service collection via the <see cref="Services"/> property.
+/// </para>
+/// <para>
+/// This interface is defined in <c>ModelContextProtocol.Core</c> so that extension packages can add builder
+/// extension methods without depending on the hosting implementation in the <c>ModelContextProtocol</c> package.
 /// </para>
 /// </remarks>
 public interface IMcpServerBuilder

@@ -13,6 +13,9 @@ and the client polls for status, optionally exchanging additional input along th
 Tasks are provided by the `ModelContextProtocol.Extensions.Tasks` package and require MCP protocol
 version `2026-07-28` or later. The implementation follows
 [SEP-2663 (Tasks Extension)](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2663-tasks-extension.md).
+The package depends only on `ModelContextProtocol.Core`, so clients don't need the hosting
+dependencies. Servers also reference `ModelContextProtocol` (for `AddMcpServer()`) or
+`ModelContextProtocol.AspNetCore`.
 
 ### Overview
 
