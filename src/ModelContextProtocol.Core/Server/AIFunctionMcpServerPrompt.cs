@@ -198,6 +198,21 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
         Throw.IfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // The spec maps missing required prompt arguments to -32602 (Invalid params).
+        if (ProtocolPrompt.Arguments is { } promptArguments)
+        {
+            foreach (PromptArgument promptArgument in promptArguments)
+            {
+                if (promptArgument.Required is true &&
+                    request.Params?.Arguments?.ContainsKey(promptArgument.Name) is not true)
+                {
+                    throw new McpProtocolException(
+                        $"Missing required argument '{promptArgument.Name}' for prompt '{ProtocolPrompt.Name}'.",
+                        McpErrorCode.InvalidParams);
+                }
+            }
+        }
+
         request.Services = new RequestServiceProvider<GetPromptRequestParams>(request);
         AIFunctionArguments arguments = new() { Services = request.Services };
 

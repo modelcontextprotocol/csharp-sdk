@@ -373,6 +373,37 @@ public class McpServerPromptTests
     }
 
     [Fact]
+    public async Task MissingRequiredArgument_ThrowsInvalidParams()
+    {
+        McpServerPrompt prompt = McpServerPrompt.Create(
+            (string topic, string? tone = null) => $"Write about {topic} {tone}",
+            new() { Name = "essay" });
+
+        Assert.Contains(prompt.ProtocolPrompt.Arguments!, a => a.Name == "topic" && a.Required == true);
+
+        var ex = await Assert.ThrowsAsync<McpProtocolException>(async () => await prompt.GetAsync(
+            new RequestContext<GetPromptRequestParams>(new Mock<McpServer>().Object, CreateTestJsonRpcRequest(), new()
+            {
+                Name = "essay",
+                Arguments = new Dictionary<string, JsonElement> { ["tone"] = JsonElement.Parse("\"formal\"") },
+            }),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(McpErrorCode.InvalidParams, ex.ErrorCode);
+        Assert.Contains("'topic'", ex.Message);
+
+        // Optional arguments may still be omitted.
+        var result = await prompt.GetAsync(
+            new RequestContext<GetPromptRequestParams>(new Mock<McpServer>().Object, CreateTestJsonRpcRequest(), new()
+            {
+                Name = "essay",
+                Arguments = new Dictionary<string, JsonElement> { ["topic"] = JsonElement.Parse("\"owls\"") },
+            }),
+            TestContext.Current.CancellationToken);
+        Assert.Equal("Write about owls ", Assert.IsType<TextContentBlock>(result.Messages[0].Content).Text);
+    }
+
+    [Fact]
     public async Task ThrowsForUnexpectedTypeReturn()
     {
         McpServerPrompt prompt = McpServerPrompt.Create(() =>
