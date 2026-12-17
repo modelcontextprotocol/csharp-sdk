@@ -20,7 +20,7 @@ internal sealed class SseEventWriter : IDisposable
 
     private readonly Stream _destination;
     private readonly PooledByteBufferWriter _bufferWriter = new();
-    private readonly PooledByteBufferWriter _userDataBufferWriter = new();
+    private PooledByteBufferWriter? _userDataBufferWriter;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SseEventWriter"/> class with the specified destination stream and item formatter.
@@ -41,20 +41,90 @@ internal sealed class SseEventWriter : IDisposable
     /// <returns>A task representing the asynchronous write operation.</returns>
     public async ValueTask WriteAsync<T>(SseItem<T> item, Action<SseItem<T>, IBufferWriter<byte>> itemFormatter, CancellationToken cancellationToken = default)
     {
-        itemFormatter(item, _userDataBufferWriter);
+        PooledByteBufferWriter userDataBufferWriter = _userDataBufferWriter ??= new();
+        try
+        {
+            itemFormatter(item, userDataBufferWriter);
 
-        FormatSseEvent(
-            _bufferWriter,
-            eventType: item.EventType,
-            data: _userDataBufferWriter.WrittenMemory.Span,
-            eventId: item.EventId,
-            reconnectionInterval: item.ReconnectionInterval);
+            FormatSseEvent(
+                _bufferWriter,
+                eventType: item.EventType,
+                data: userDataBufferWriter.WrittenMemory.Span,
+                eventId: item.EventId,
+                reconnectionInterval: item.ReconnectionInterval);
 
-        await _destination.WriteAsync(_bufferWriter.WrittenMemory, cancellationToken).ConfigureAwait(false);
-        await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await _destination.WriteAsync(_bufferWriter.WrittenMemory, cancellationToken).ConfigureAwait(false);
+            await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            userDataBufferWriter.Reset();
+            _bufferWriter.Reset();
+        }
+    }
 
-        _userDataBufferWriter.Reset();
-        _bufferWriter.Reset();
+    /// <summary>
+    /// Writes an SSE item containing single-line JSON directly into the output buffer without an
+    /// intermediate copy. Any raw line-break bytes emitted by custom converters (which can only
+    /// appear as insignificant whitespace in valid JSON) are replaced in place with spaces.
+    /// </summary>
+    public async ValueTask WriteSingleLineJsonAsync<T>(SseItem<T> item, Action<SseItem<T>, IBufferWriter<byte>> itemFormatter, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (item.EventType is not null)
+            {
+                Debug.Assert(!item.EventType.ContainsLineBreaks());
+
+                _bufferWriter.WriteUtf8String("event: "u8);
+                _bufferWriter.WriteUtf8String(item.EventType);
+                _bufferWriter.WriteUtf8String(s_newLine);
+            }
+
+            _bufferWriter.WriteUtf8String("data: "u8);
+            int dataStart = _bufferWriter.WrittenCount;
+            itemFormatter(item, _bufferWriter);
+
+            // Compact Utf8JsonWriter output has no raw CR/LF bytes, but a custom converter using
+            // WriteRawValue can emit insignificant JSON whitespace containing line breaks.
+            // Replace any such bytes in place with spaces to preserve single-line SSE framing.
+            Span<byte> writtenData = _bufferWriter.WrittenSpan.Slice(dataStart);
+            int newlineIndex;
+            while ((newlineIndex = writtenData.IndexOfAny((byte)'\r', (byte)'\n')) >= 0)
+            {
+                writtenData[newlineIndex] = (byte)' ';
+                writtenData = writtenData.Slice(newlineIndex + 1);
+            }
+
+            _bufferWriter.Write(s_newLine);
+
+            if (item.EventId is not null)
+            {
+                Debug.Assert(!item.EventId.ContainsLineBreaks());
+
+                _bufferWriter.WriteUtf8String("id: "u8);
+                _bufferWriter.WriteUtf8String(item.EventId);
+                _bufferWriter.WriteUtf8String(s_newLine);
+            }
+
+            if (item.ReconnectionInterval is { } retry)
+            {
+                Debug.Assert(retry >= TimeSpan.Zero);
+
+                _bufferWriter.WriteUtf8String("retry: "u8);
+                _bufferWriter.WriteUtf8Number((long)retry.TotalMilliseconds);
+                _bufferWriter.WriteUtf8String(s_newLine);
+            }
+
+            _bufferWriter.WriteUtf8String(s_newLine);
+
+            await _destination.WriteAsync(_bufferWriter.WrittenMemory, cancellationToken).ConfigureAwait(false);
+            await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _bufferWriter.Reset();
+        }
     }
 
     private static void FormatSseEvent(
@@ -131,6 +201,6 @@ internal sealed class SseEventWriter : IDisposable
     public void Dispose()
     {
         _bufferWriter.Dispose();
-        _userDataBufferWriter.Dispose();
+        _userDataBufferWriter?.Dispose();
     }
 }
