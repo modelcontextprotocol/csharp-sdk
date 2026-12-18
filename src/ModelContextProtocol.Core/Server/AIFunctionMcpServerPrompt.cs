@@ -67,8 +67,12 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
     }
 
     private static AIFunctionFactoryOptions CreateAIFunctionFactoryOptions(
-        MethodInfo method, McpServerPromptCreateOptions? options) =>
-        new()
+        MethodInfo method, McpServerPromptCreateOptions? options)
+    {
+        // Precompute the service-bound parameter types so the long-lived factory options don't capture options.Services.
+        HashSet<Type>? serviceParameterTypes = AIFunctionMcpServerTool.GetServiceParameterTypes(method, options?.Services);
+
+        return new()
         {
             Name = options?.Name ?? method.GetCustomAttribute<McpServerPromptAttribute>()?.Name ?? AIFunctionMcpServerTool.DeriveName(method),
             Description = options?.Description,
@@ -78,8 +82,7 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
             ConfigureParameterBinding = pi =>
             {
                 if (RequestServiceProvider<GetPromptRequestParams>.IsAugmentedWith(pi.ParameterType) ||
-                    (options?.Services?.GetService<IServiceProviderIsService>() is { } ispis &&
-                     ispis.IsService(pi.ParameterType)))
+                    serviceParameterTypes?.Contains(pi.ParameterType) is true)
                 {
                     return new()
                     {
@@ -106,6 +109,7 @@ internal sealed class AIFunctionMcpServerPrompt : McpServerPrompt
                 return default;
             },
         };
+    }
 
     /// <summary>Creates an <see cref="McpServerPrompt"/> that wraps the specified <see cref="AIFunction"/>.</summary>
     public static new AIFunctionMcpServerPrompt Create(AIFunction function, McpServerPromptCreateOptions? options)

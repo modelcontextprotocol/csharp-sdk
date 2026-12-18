@@ -734,6 +734,40 @@ public partial class McpServerResourceTests
         Assert.Null(resource.ProtocolResourceTemplate.Icons);
     }
 
+    [Fact]
+    public void Create_DoesNotRootServiceProvider()
+    {
+        var (weakRef, item) = CreateWithServiceProvider();
+
+        for (int i = 0; i < 5 && weakRef.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+
+        Assert.False(weakRef.IsAlive);
+        GC.KeepAlive(item);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static (WeakReference, McpServerResource) CreateWithServiceProvider()
+    {
+        ServiceCollection sc = new();
+        sc.AddSingleton<LeakTestService>();
+        ServiceProvider services = sc.BuildServiceProvider();
+
+        McpServerResource item = McpServerResource.Create(
+            (LeakTestService svc) => "result",
+            new() { Services = services, UriTemplate = "test://resource" });
+
+        var weakRef = new WeakReference(services);
+        services.Dispose();
+        return (weakRef, item);
+    }
+
+    private sealed class LeakTestService;
+
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(DisposableResourceType))]
     [JsonSerializable(typeof(List<AIContent>))]
