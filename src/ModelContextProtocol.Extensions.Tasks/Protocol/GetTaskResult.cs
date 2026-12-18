@@ -85,6 +85,8 @@ public abstract class GetTaskResult : Result
     /// </summary>
     internal sealed class Converter : JsonConverter<GetTaskResult>
     {
+        private static readonly TimeSpanMillisecondsConverter s_timeToLiveConverter = new();
+
         public override GetTaskResult? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.StartObject)
@@ -97,7 +99,7 @@ public abstract class GetTaskResult : Result
             string? statusMessage = null;
             DateTimeOffset? createdAt = null;
             DateTimeOffset? lastUpdatedAt = null;
-            long? ttlMs = null;
+            TimeSpan? timeToLive = null;
             long? pollIntervalMs = null;
             string? resultType = null;
             JsonObject? meta = null;
@@ -138,7 +140,7 @@ public abstract class GetTaskResult : Result
                         lastUpdatedAt = reader.GetDateTimeOffset();
                         break;
                     case "ttlMs":
-                        ttlMs = reader.TokenType is JsonTokenType.Null ? null : reader.GetInt64();
+                        timeToLive = reader.TokenType is JsonTokenType.Null ? null : s_timeToLiveConverter.Read(ref reader, typeof(TimeSpan), options);
                         break;
                     case "pollIntervalMs":
                         pollIntervalMs = reader.GetInt64();
@@ -249,7 +251,7 @@ public abstract class GetTaskResult : Result
             };
 
             taskResult.StatusMessage = statusMessage;
-            taskResult.TimeToLive = ttlMs is null ? null : TimeSpan.FromMilliseconds(ttlMs.Value);
+            taskResult.TimeToLive = timeToLive;
             taskResult.PollIntervalMs = pollIntervalMs;
             taskResult.ResultType = resultType;
             taskResult.Meta = meta;
