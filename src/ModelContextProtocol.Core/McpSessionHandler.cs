@@ -101,6 +101,9 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
 
     private long _lastRequestId;
 
+    /// <summary>Set once message processing has ended; requests sent after that point fail with it.</summary>
+    private Exception? _pendingRequestsException;
+
     private CancellationTokenSource? _messageProcessingCts;
     private Task? _messageProcessingTask;
 
@@ -367,14 +370,8 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         }
         finally
         {
-            // Decrement our own count. If all handlers have already completed, this will signal completion.
-            if (Interlocked.Decrement(ref inFlightCount) != 0)
-            {
-                await subscriptionsCts.CancelAsync().ConfigureAwait(false);
-                await allHandlersCompleted.Task.ConfigureAwait(false);
-            }
-
-            // Fail any pending requests, as they'll never be satisfied.
+            // Fail any pending requests, as they'll never be satisfied. Do this before waiting for in-flight
+            // handlers, since a handler may itself be awaiting the response to a request it sent to the peer.
             // If the transport's channel was completed with a ClientTransportClosedException,
             // propagate it so callers can access the structured completion details.
             Exception pendingException =
@@ -382,9 +379,25 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                     completion.Exception?.InnerException is { } innerException
                     ? innerException
                     : new IOException("The server shut down unexpectedly.");
+            Volatile.Write(ref _pendingRequestsException, pendingException);
+            FailPendingRequests(pendingException);
+
+            // Decrement our own count. If all handlers have already completed, this will signal completion.
+            if (Interlocked.Decrement(ref inFlightCount) != 0)
+            {
+                await subscriptionsCts.CancelAsync().ConfigureAwait(false);
+                await allHandlersCompleted.Task.ConfigureAwait(false);
+            }
+
+            // Fail any requests that handlers sent while we were waiting for them.
+            FailPendingRequests(pendingException);
+        }
+
+        void FailPendingRequests(Exception exception)
+        {
             foreach (var entry in _pendingRequests)
             {
-                entry.Value.TrySetException(pendingException);
+                entry.Value.TrySetException(exception);
             }
         }
     }
@@ -688,6 +701,12 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
 
         var tcs = new TaskCompletionSource<JsonRpcMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingRequests[request.Id] = tcs;
+        if (Volatile.Read(ref _pendingRequestsException) is { } pendingRequestsException)
+        {
+            // Message processing has already ended, so no response can arrive.
+            tcs.TrySetException(pendingRequestsException);
+        }
+
         try
         {
             if (addTags)

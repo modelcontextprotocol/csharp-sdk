@@ -285,6 +285,66 @@ public sealed class RawStreamConformanceTests : LoggedTest, IAsyncDisposable
     }
 
     [Fact]
+    public async Task InputEndOfStream_WithToolAwaitingClientRequest_CompletesRunAsync()
+    {
+        // A tool that sends a request to the client (here roots/list) can never get its response once the
+        // server's input has ended. That pending request must fail so the handler and RunAsync can finish.
+        var clientToServer = new Pipe();
+        var serverToClient = new Pipe();
+        var toolOutcome = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var transport = new StreamServerTransport(clientToServer.Reader.AsStream(), serverToClient.Writer.AsStream(), loggerFactory: LoggerFactory);
+        await using var server = McpServer.Create(transport, new McpServerOptions
+        {
+            ToolCollection =
+            [
+                McpServerTool.Create(async (McpServer s, CancellationToken ct) =>
+                {
+                    try
+                    {
+                        await s.RequestRootsAsync(new ListRootsRequestParams(), ct);
+                        toolOutcome.TrySetResult(null);
+                    }
+                    catch (Exception e)
+                    {
+                        toolOutcome.TrySetResult(e);
+                        throw;
+                    }
+
+                    return "done";
+                }, new() { Name = "ask-roots" }),
+            ],
+        }, LoggerFactory);
+
+        var runTask = server.RunAsync(TestContext.Current.CancellationToken);
+
+        using var writer = new StreamWriter(clientToServer.Writer.AsStream(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+        using var reader = new StreamReader(serverToClient.Reader.AsStream(), Encoding.UTF8);
+
+        await writer.WriteLineAsync(@"{""jsonrpc"":""2.0"",""id"":1,""method"":""initialize"",""params"":{""protocolVersion"":""2025-11-25"",""capabilities"":{""roots"":{}},""clientInfo"":{""name"":""eof-client"",""version"":""1.0""}}}");
+        Assert.NotNull(JsonNode.Parse((await reader.ReadLineAsync(TestContext.Current.CancellationToken))!)!["result"]);
+        await writer.WriteLineAsync(@"{""jsonrpc"":""2.0"",""method"":""notifications/initialized"",""params"":{}}");
+        await writer.WriteLineAsync(@"{""jsonrpc"":""2.0"",""id"":2,""method"":""tools/call"",""params"":{""name"":""ask-roots"",""arguments"":{}}}");
+
+        // Wait until the server has sent roots/list to the client.
+        JsonNode? rootsRequest;
+        do
+        {
+            var line = await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+            Assert.NotNull(line);
+            rootsRequest = JsonNode.Parse(line!);
+        }
+        while (rootsRequest?["method"]?.GetValue<string>() != RequestMethods.RootsList);
+
+        // The client goes away without answering.
+        clientToServer.Writer.Complete();
+
+        var outcome = await toolOutcome.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+        Assert.NotNull(outcome);
+        await runTask.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task DiscoverProbe_Then_ToolListChanged_IsNotBroadcast_BeforeProtocolCommits()
     {
         // An uncommitted discovery probe is not an initialized legacy client: the session-wide
