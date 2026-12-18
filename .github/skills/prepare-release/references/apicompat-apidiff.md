@@ -64,6 +64,8 @@ baseline have drifted apart, which is the one thing you need to know.
 
 **Any change to this property triggers the [baseline-transition suppression audit](#baseline-transition-suppression-audit).** Do not change it and interpret the resulting failures as breaking changes — the failures are expected until the suppressions are reconciled.
 
+A baseline (repo-wide or a project override) can land on a branch only once that branch's `VersionPrefix` is at least the baseline version; otherwise package validation fails with `CP0003`. After a servicing promotion, `main` may need a version bump before a baseline follow-up can merge there.
+
 ### Baseline-transition suppression audit
 
 **Whenever `PackageValidationBaselineVersion` changes, run this audit before interpreting any
@@ -276,6 +278,8 @@ If the tool is already installed, update it with `dotnet tool update` using the 
    generate a report with no assembly changes before using the tool for release evidence.
 
 5. **Repeat for other target frameworks** if a more comprehensive report is desired (e.g., `net10.0`, `netstandard2.0`). At minimum, diff the highest TFM present in both the baseline and the new package (`net10.0` for 2.4.x → 2.5.0).
+
+A textually identical removed/added pair usually means only a referenced assembly's version changed (for example, a dependency floor bump moving `ILogger` to a new `Microsoft.Extensions.Logging.Abstractions` major). Confirm ApiCompat reports no break for those members, then report them as one dependency-version note naming the dependency, its old and new versions, and the PR that changed it, rather than as API changes.
 
 ### Per-Package Reports
 
