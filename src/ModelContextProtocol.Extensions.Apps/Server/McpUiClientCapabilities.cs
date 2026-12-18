@@ -30,5 +30,6 @@ public sealed class McpUiClientCapabilities
     /// form elicitations using an MCP App.
     /// </summary>
     [JsonPropertyName("elicitation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public McpUiElicitationCapability? Elicitation { get; set; }
 }

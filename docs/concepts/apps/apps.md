@@ -184,6 +184,10 @@ var clientCapabilities = new ClientCapabilities();
 McpAppElicitation.AddClientCapabilities(clientCapabilities);
 ```
 
+An absent `McpUiClientCapabilities.Elicitation` or
+`McpUiServerCapabilities.Elicitation` is omitted from JSON rather than written as
+`null`. A present capability is serialized as `elicitation: {}`.
+
 On the server, associate a form elicitation with a canonical absolute lowercase
 `ui://` resource URI (with a nonempty authority and no silent URI rewriting)
 only when the requesting client advertised all three client-side settings:

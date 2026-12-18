@@ -12,5 +12,6 @@ public sealed class McpUiServerCapabilities
     /// form elicitation with an MCP App resource.
     /// </summary>
     [JsonPropertyName("elicitation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public McpUiElicitationCapability? Elicitation { get; set; }
 }

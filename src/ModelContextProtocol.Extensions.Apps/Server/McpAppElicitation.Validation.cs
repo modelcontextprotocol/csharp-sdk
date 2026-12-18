@@ -404,6 +404,14 @@ public static partial class McpAppElicitation
             }
         }
 
+        int hours = (value[11] - '0') * 10 + value[12] - '0';
+        int minutes = (value[14] - '0') * 10 + value[15] - '0';
+        int seconds = (value[17] - '0') * 10 + value[18] - '0';
+        if (hours > 23 || minutes > 59 || seconds > 59)
+        {
+            return false;
+        }
+
         string dateAndTime = value.Substring(0, 10) + 'T' + value.Substring(11, 8);
         if (!DateTime.TryParseExact(
             dateAndTime,

@@ -75,6 +75,30 @@ public class McpAppElicitationTests
         Assert.False(McpAppElicitation.IsSupported(urlOnly, server));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CapabilitySerialization_AdvertisesElicitationOnlyWhenPresent(bool advertised)
+    {
+        var capability = advertised ? new McpUiElicitationCapability() : null;
+        var client = new McpUiClientCapabilities { Elicitation = capability };
+        var server = new McpUiServerCapabilities { Elicitation = capability };
+        using var clientJson = JsonDocument.Parse(
+            JsonSerializer.Serialize(client, McpApps.SerializerOptions));
+        using var serverJson = JsonDocument.Parse(
+            JsonSerializer.Serialize(server, McpApps.SerializerOptions));
+
+        Assert.Equal(advertised, clientJson.RootElement.TryGetProperty("elicitation", out var clientSetting));
+        Assert.Equal(advertised, serverJson.RootElement.TryGetProperty("elicitation", out var serverSetting));
+        if (advertised)
+        {
+            Assert.Equal(JsonValueKind.Object, clientSetting.ValueKind);
+            Assert.Empty(clientSetting.EnumerateObject());
+            Assert.Equal(JsonValueKind.Object, serverSetting.ValueKind);
+            Assert.Empty(serverSetting.EnumerateObject());
+        }
+    }
+
     [Fact]
     public void SetAppUi_RoundTripsMetadataWithoutChangingCoreRequest()
     {
@@ -525,6 +549,10 @@ public class McpAppElicitationTests
     [InlineData("2026-08-03 11:22:30Z", "date-time")]
     [InlineData("2026-02-30T11:22:30Z", "date-time")]
     [InlineData("2026-08-03T24:00:00Z", "date-time")]
+    [InlineData("2026-08-03T24:01:00Z", "date-time")]
+    [InlineData("2026-08-03T25:00:00Z", "date-time")]
+    [InlineData("2026-08-03T11:60:00Z", "date-time")]
+    [InlineData("2026-08-03T11:22:60Z", "date-time")]
     [InlineData("2026-08-03T11:22:30", "date-time")]
     [InlineData("2026-08-03T11:22:30.Z", "date-time")]
     [InlineData("2026-08-03T11:22:30.123456789", "date-time")]
@@ -570,6 +598,7 @@ public class McpAppElicitationTests
     [InlineData("https://example.com/path", "uri")]
     [InlineData("2026-08-03", "date")]
     [InlineData("2026-08-03T11:22:30Z", "date-time")]
+    [InlineData("2026-08-03T23:59:59Z", "date-time")]
     [InlineData("2026-08-03t11:22:30z", "date-time")]
     [InlineData("2026-08-03T11:22:30+05:30", "date-time")]
     [InlineData("2026-08-03T11:22:30.462-07:00", "date-time")]
@@ -649,6 +678,10 @@ public class McpAppElicitationTests
         Assert.Equal(action, validation.ValidatedResult.Action);
         Assert.Null(validation.ValidatedResult.Content);
         Assert.Same(meta, validation.ValidatedResult.Meta);
+        Assert.Equal("must-be-dropped", result.Content["unused"].GetString());
+        using var json = JsonDocument.Parse(
+            JsonSerializer.Serialize(validation.ValidatedResult, McpJsonUtilities.ProtocolOptions));
+        Assert.False(json.RootElement.TryGetProperty("content", out _));
     }
 
     [Fact]
