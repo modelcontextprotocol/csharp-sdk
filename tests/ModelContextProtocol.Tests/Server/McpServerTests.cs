@@ -672,6 +672,77 @@ public class McpServerTests : LoggedTest
     }
 
     [Fact]
+    public async Task Completion_AutoPopulated_CappedAtOneHundredValues()
+    {
+        var options = CreateOptions();
+        options.PromptCollection = [McpServerPrompt.Create(
+            (
+                [System.ComponentModel.DataAnnotations.AllowedValues("dog", "cat")] string animal
+            ) => animal,
+            new McpServerPromptCreateOptions { Name = "test-prompt" })];
+        options.Handlers.CompleteHandler = async (request, ct) =>
+            new CompleteResult { Completion = new() { Values = [.. Enumerable.Range(0, 99).Select(i => $"custom-{i}")] } };
+
+        var result = await CompleteAutoPopulatedAsync(options, "animal", "");
+
+        Assert.Equal(100, result.Completion.Values.Count);
+        Assert.Equal("dog", result.Completion.Values[99]);
+        Assert.Equal(101, result.Completion.Total);
+        Assert.True(result.Completion.HasMore);
+    }
+
+    [Fact]
+    public async Task Completion_AutoPopulated_CombinedWithCustomHandlerReturningArray()
+    {
+        var options = CreateOptions();
+        options.PromptCollection = [McpServerPrompt.Create(
+            (
+                [System.ComponentModel.DataAnnotations.AllowedValues("dog", "cat")] string animal
+            ) => animal,
+            new McpServerPromptCreateOptions { Name = "test-prompt" })];
+        options.Handlers.CompleteHandler = async (request, ct) =>
+            new CompleteResult { Completion = new() { Values = new[] { "custom-value" } } };
+
+        var result = await CompleteAutoPopulatedAsync(options, "animal", "");
+
+        Assert.Equal(["custom-value", "dog", "cat"], result.Completion.Values);
+        Assert.Equal(3, result.Completion.Total);
+    }
+
+    private async Task<CompleteResult> CompleteAutoPopulatedAsync(McpServerOptions options, string argument, string value)
+    {
+        await using var transport = new TestServerTransport();
+        await using var server = McpServer.Create(transport, options, LoggerFactory);
+        var runTask = server.RunAsync(TestContext.Current.CancellationToken);
+
+        var receivedMessage = new TaskCompletionSource<JsonRpcResponse>();
+        transport.OnMessageSent = (message) =>
+        {
+            if (message is JsonRpcResponse response && response.Id.ToString() == "55")
+                receivedMessage.SetResult(response);
+        };
+
+        await transport.SendMessageAsync(new JsonRpcRequest
+        {
+            Method = RequestMethods.CompletionComplete,
+            Id = new RequestId(55),
+            Params = JsonSerializer.SerializeToNode(new CompleteRequestParams
+            {
+                Ref = new PromptReference { Name = "test-prompt" },
+                Argument = new Argument { Name = argument, Value = value }
+            }, McpJsonUtilities.DefaultOptions)
+        }, TestContext.Current.CancellationToken);
+
+        var response = await receivedMessage.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+        var result = JsonSerializer.Deserialize<CompleteResult>(response.Result, McpJsonUtilities.DefaultOptions);
+        Assert.NotNull(result?.Completion);
+
+        await transport.DisposeAsync();
+        await runTask;
+        return result;
+    }
+
+    [Fact]
     public async Task Completion_AutoPopulated_EnablesCompletionsCapabilityAutomatically()
     {
         // When prompts with AllowedValues are registered but no explicit Completions capability is set,
