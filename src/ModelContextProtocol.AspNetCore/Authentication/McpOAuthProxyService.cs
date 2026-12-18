@@ -1017,11 +1017,14 @@ internal sealed partial class McpOAuthProxyService
                 Convert.ToBase64String(Encoding.UTF8.GetBytes($"{encodedClient}:{encodedSecret}")));
         }
 
+        var client = _httpClientFactory.CreateClient(McpOAuthProxyServiceCollectionExtensions.HttpClientName);
+        // ResponseHeadersRead ends HttpClient's timeout at the headers. Keep the body on the same budget.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(client.Timeout);
         HttpResponseMessage response;
         try
         {
-            response = await _httpClientFactory.CreateClient(McpOAuthProxyServiceCollectionExtensions.HttpClientName)
-                .SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken)
+            response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
@@ -1037,32 +1040,45 @@ internal sealed partial class McpOAuthProxyService
 
         using (response)
         {
+            // A large error page must not turn a retryable status into a lost refresh grant.
+            if (IsTransientUpstreamStatus(response.StatusCode))
+            {
+                LogUpstreamTokenRequestFailed(_logger, response.StatusCode, null);
+                return new(null, IsTransient: true);
+            }
+
             OAuthProxyUpstreamTokenResponse? token;
             try
             {
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                token = await JsonSerializer.DeserializeAsync(
-                    stream,
-                    McpOAuthProxyJsonContext.Default.OAuthProxyUpstreamTokenResponse,
-                    cancellationToken).ConfigureAwait(false);
+                await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+                var body = await ReadBoundedBodyAsync(stream, client.MaxResponseContentBufferSize, timeout.Token).ConfigureAwait(false);
+                token = JsonSerializer.Deserialize(body, McpOAuthProxyJsonContext.Default.OAuthProxyUpstreamTokenResponse);
             }
             catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
             {
                 LogInvalidUpstreamTokenResponse(_logger, response.StatusCode, exception);
                 return new(null, IsTransient: true);
             }
-            catch (Exception exception) when (exception is JsonException or HttpRequestException)
+            catch (IOException exception)
             {
                 LogInvalidUpstreamTokenResponse(_logger, response.StatusCode, exception);
-                return new(
-                    null,
-                    IsTransient: IsTransientUpstreamStatus(response.StatusCode));
+                return new(null, IsTransient: true);
+            }
+            catch (HttpRequestException exception)
+            {
+                LogInvalidUpstreamTokenResponse(_logger, response.StatusCode, exception);
+                return new(null, IsTransient: exception.HttpRequestError is not HttpRequestError.ConfigurationLimitExceeded);
+            }
+            catch (Exception exception) when (exception is JsonException or InvalidDataException)
+            {
+                LogInvalidUpstreamTokenResponse(_logger, response.StatusCode, exception);
+                return new(null, IsTransient: false);
             }
 
             if (!response.IsSuccessStatusCode || string.IsNullOrEmpty(token?.AccessToken))
             {
                 LogUpstreamTokenRequestFailed(_logger, response.StatusCode, token?.Error);
-                return new(null, IsTransient: IsTransientUpstreamStatus(response.StatusCode));
+                return new(null, IsTransient: false);
             }
 
             return new(token, IsTransient: false);
@@ -1152,21 +1168,26 @@ internal sealed partial class McpOAuthProxyService
             throw new InvalidDataException("The request body exceeds the configured limit.");
         }
 
+        return await ReadBoundedBodyAsync(request.Body, MaxRequestBodySize, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<byte[]> ReadBoundedBodyAsync(Stream stream, long limit, CancellationToken cancellationToken)
+    {
         var buffer = ArrayPool<byte>.Shared.Rent(8192);
         try
         {
             using var body = new MemoryStream();
             while (true)
             {
-                var read = await request.Body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                 {
                     return body.ToArray();
                 }
 
-                if (body.Length + read > MaxRequestBodySize)
+                if (body.Length + read > limit)
                 {
-                    throw new InvalidDataException("The request body exceeds the configured limit.");
+                    throw new InvalidDataException("The body exceeds the configured limit.");
                 }
 
                 body.Write(buffer, 0, read);

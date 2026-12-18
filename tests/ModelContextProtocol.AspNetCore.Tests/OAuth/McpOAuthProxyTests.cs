@@ -651,9 +651,11 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.RequestTimeout)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    public async Task MalformedTransientResponsePreservesProxyRefreshHandleForRetry(HttpStatusCode statusCode)
+    [InlineData(HttpStatusCode.RequestTimeout, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    public async Task MalformedTransientResponsePreservesProxyRefreshHandleForRetry(HttpStatusCode statusCode, bool oversized)
     {
         await using var app = await StartServerAsync();
         var registration = await RegisterClientAsync();
@@ -662,6 +664,7 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
         var firstToken = await ExchangeCodeAsync(registration.ClientId, proxyCode, authorization.CodeVerifier);
 
         _upstream.MalformedRefreshFailureStatus = statusCode;
+        _upstream.OversizedRefreshFailure = oversized;
         using var throttledResponse = await PostTokenAsync(new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
@@ -672,6 +675,26 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
 
         var retriedToken = await RefreshAsync(registration.ClientId, firstToken.RefreshToken!);
         Assert.Equal("proxy-access-2", retriedToken.AccessToken);
+    }
+
+    [Fact]
+    public async Task OversizedSuccessfulTokenBodyIsRejected()
+    {
+        await using var app = await StartServerAsync();
+        var registration = await RegisterClientAsync();
+        var authorization = await BeginAuthorizationAsync(registration.ClientId);
+        var proxyCode = await CompleteCallbackAsync(authorization.TransactionId);
+        var firstToken = await ExchangeCodeAsync(registration.ClientId, proxyCode, authorization.CodeVerifier);
+
+        _upstream.MalformedRefreshFailureStatus = HttpStatusCode.OK;
+        _upstream.OversizedRefreshFailure = true;
+        using var response = await PostTokenAsync(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = firstToken.RefreshToken!,
+            ["client_id"] = registration.ClientId,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]
@@ -900,7 +923,10 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
 
         public StubHttpClientFactory()
         {
-            _client = new HttpClient(new StubHandler(HandleAsync));
+            _client = new HttpClient(new StubHandler(HandleAsync))
+            {
+                MaxResponseContentBufferSize = 1024 * 1024,
+            };
         }
 
         public List<Dictionary<string, string>> TokenRequests { get; } = [];
@@ -918,6 +944,8 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
         public bool ThrowNextRefreshTimeout { get; set; }
 
         public HttpStatusCode? MalformedRefreshFailureStatus { get; set; }
+
+        public bool OversizedRefreshFailure { get; set; }
 
         public TaskCompletionSource<bool> RefreshRequestStarted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -969,7 +997,12 @@ public sealed class McpOAuthProxyTests : KestrelInMemoryTest
                 MalformedRefreshFailureStatus = null;
                 return new HttpResponseMessage(statusCode)
                 {
-                    Content = new StringContent("not-json", Encoding.UTF8, "application/json"),
+                    Content = new StringContent(
+                        OversizedRefreshFailure
+                            ? """{"access_token":"upstream-access","token_type":"Bearer"}""" + new string(' ', 1024 * 1024)
+                            : "not-json",
+                        Encoding.UTF8,
+                        "application/json"),
                 };
             }
 
