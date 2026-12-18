@@ -372,7 +372,7 @@ internal sealed class AIFunctionMcpServerResource : McpServerResource
         }
 
         // Invoke the function.
-        object? result = await AIFunction.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
+        object? result = UnionResultHelper.Unwrap(await AIFunction.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false));
 
         // And process the result.
         return result switch
