@@ -11,9 +11,6 @@ internal sealed partial class StatefulSessionManager(
     IOptions<HttpServerTransportOptions> httpServerTransportOptions,
     ILogger<StatefulSessionManager> logger)
 {
-    // Workaround for https://github.com/dotnet/runtime/issues/91121. This is fixed in .NET 9 and later.
-    private readonly ILogger _logger = logger;
-
     private readonly ConcurrentDictionary<string, StreamableHttpSession> _sessions = new(StringComparer.Ordinal);
 
     private readonly TimeProvider _timeProvider = httpServerTransportOptions.Value.TimeProvider;

@@ -1094,9 +1094,19 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
 
     private static string? GetStringProperty(JsonObject parameters, string propName)
     {
-        if (parameters.TryGetPropertyValue(propName, out var prop) && prop?.GetValueKind() is JsonValueKind.String)
+        try
         {
-            return prop.GetValue<string>();
+            if (parameters.TryGetPropertyValue(propName, out var prop) &&
+                prop is JsonValue value &&
+                value.TryGetValue(out string? result))
+            {
+                return result;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Telemetry tags are best-effort; unreadable peer JSON (e.g., invalid UTF-8 in a value
+            // or property name) is treated as missing here so the request handler can reject it properly.
         }
 
         return null;
