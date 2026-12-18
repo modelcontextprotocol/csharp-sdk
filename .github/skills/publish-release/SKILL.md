@@ -25,7 +25,10 @@ merge commit for the release PR will not exist locally until you fetch.
 1. Identify the remote pointing at `modelcontextprotocol/csharp-sdk` (`git remote -v`) — do not
    assume it is `origin`.
 2. `git fetch {upstream} --prune --prune-tags --tags`
-3. Confirm the merged release PR's merge commit resolves locally.
+3. Confirm the merged release PR's merge commit resolves locally. For a promotion PR, confirm it has
+   two parents. If it was squashed, report it and propose a content-free
+   `git merge -s ours {main-cutoff}` PR into `release/{MAJOR}.x`, merged with a merge commit before
+   the next promotion. This does not block publishing.
 
 Report anything the fetch changed before continuing.
 

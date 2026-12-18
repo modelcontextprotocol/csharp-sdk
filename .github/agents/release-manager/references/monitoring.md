@@ -113,6 +113,9 @@ or
 > **CI: running** -- {done} of {n} checks complete, none failed. I am still watching and will report when
 > they finish.
 
+For a promotion PR into `release/{MAJOR}.x`, the handoff also tells the user to choose **Create a
+merge commit** in the merge dropdown; squashing drops `main`'s ancestry.
+
 Never say only "the PR is up, please review and merge." Without a CI verdict the user has to go
 find out for themselves whether that invitation is even actionable.
 
