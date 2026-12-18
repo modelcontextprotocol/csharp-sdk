@@ -2,7 +2,7 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-#if NET9_0_OR_GREATER
+#if NET
 using System.Buffers.Text;
 #endif
 using System.Diagnostics.CodeAnalysis;
@@ -1530,7 +1530,7 @@ internal sealed partial class ClientOAuthProvider : McpHttpClient
 
     private static string GenerateRandomBase64UrlValue()
     {
-#if NET9_0_OR_GREATER
+#if NET
         Span<byte> bytes = stackalloc byte[32];
         RandomNumberGenerator.Fill(bytes);
         return Base64Url.EncodeToString(bytes);
@@ -1544,7 +1544,7 @@ internal sealed partial class ClientOAuthProvider : McpHttpClient
 
     private static string GenerateCodeChallenge(string codeVerifier)
     {
-#if NET9_0_OR_GREATER
+#if NET
         Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
         SHA256.HashData(Encoding.UTF8.GetBytes(codeVerifier), hash);
         return Base64Url.EncodeToString(hash);
@@ -1555,7 +1555,7 @@ internal sealed partial class ClientOAuthProvider : McpHttpClient
 #endif
     }
 
-#if !NET9_0_OR_GREATER
+#if !NET
     private static string ToBase64UrlString(byte[] bytes)
     {
         return Convert.ToBase64String(bytes)

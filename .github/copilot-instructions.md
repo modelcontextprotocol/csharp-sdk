@@ -157,8 +157,8 @@ The SDK consists of three main packages:
 Do not skip or defer building and testing. These are mandatory steps for every code change, no matter how small.
 
 ### SDK Requirements
-- The repo currently requires the .NET SDK 10.0 to build and run tests.
-- Target frameworks: .NET 10.0, .NET 9.0, .NET 8.0, .NET Standard 2.0
+- The repo currently requires the .NET SDK 11.0 to build and run tests.
+- Target frameworks: .NET 11.0, .NET 10.0, .NET Standard 2.0
 - Support Native AOT compilation
 
 ### Project Structure
