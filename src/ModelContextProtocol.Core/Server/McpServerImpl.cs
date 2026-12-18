@@ -230,10 +230,9 @@ internal sealed partial class McpServerImpl : McpServer
             return;
         }
 
-        JsonObject? meta = request.Params is JsonObject paramsObj ? paramsObj["_meta"] as JsonObject : null;
         // An unreadable value cannot select a protocol; only the modern path requires a usable version.
-        string? metadataProtocolVersion =
-            meta?[MetaKeys.ProtocolVersion] is JsonValue value && value.TryGetValue(out string? version) ? version : null;
+        string? metadataProtocolVersion = ReadMetadataProtocolVersion(
+            request, out JsonObject? meta, out bool metadataProtocolVersionUnreadable);
 
         if (transportProtocolVersion is not null &&
             metadataProtocolVersion is not null &&
@@ -301,10 +300,49 @@ internal sealed partial class McpServerImpl : McpServer
         }
 
         // With no established era, warn in case a modern peer accidentally fell back to legacy handling.
-        if (metadataProtocolVersion is null && meta?.ContainsKey(MetaKeys.ProtocolVersion) is true)
+        if (metadataProtocolVersionUnreadable)
         {
             LogIgnoredUnreadableProtocolVersionMetadata(_endpointName, request.Method);
         }
+    }
+
+    /// <summary>
+    /// Reads the request's <c>_meta</c> object and its protocol version without throwing. Returns
+    /// <see langword="null"/> when the version is absent or cannot be read, and sets <paramref name="unreadable"/>
+    /// when it cannot be read: the value is not a readable string, or <c>params</c> or <c>_meta</c> has a property
+    /// name that is not valid UTF-8. System.Text.Json throws <see cref="InvalidOperationException"/> when it
+    /// converts a string that is not valid UTF-8, and the first lookup in an object converts all of that object's
+    /// property names, so the <c>_meta</c> lookup in <c>params</c> must be inside the same try block.
+    /// </summary>
+    private static string? ReadMetadataProtocolVersion(JsonRpcRequest request, out JsonObject? meta, out bool unreadable)
+    {
+        meta = null;
+        unreadable = false;
+        if (request.Params is not JsonObject paramsObj)
+        {
+            return null;
+        }
+
+        try
+        {
+            meta = paramsObj["_meta"] as JsonObject;
+            if (meta is null || !meta.TryGetPropertyValue(MetaKeys.ProtocolVersion, out JsonNode? node))
+            {
+                return null;
+            }
+
+            if (node is JsonValue value && value.TryGetValue(out string? version))
+            {
+                return version;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Not valid UTF-8 in the value, or in a property name of params or _meta: handled below as unreadable.
+        }
+
+        unreadable = true;
+        return null;
     }
 
     private static void ProjectModernMetadata(JsonRpcRequest request, JsonObject meta, string protocolVersion)
@@ -2315,10 +2353,22 @@ internal sealed partial class McpServerImpl : McpServer
     /// </summary>
     private static InputRequiredResult? GetReturnedInputRequiredResult(JsonNode? result)
     {
-        if (result is JsonObject resultObject &&
-            resultObject.TryGetPropertyValue("resultType", out var resultTypeNode) &&
-            resultTypeNode?.GetValueKind() == JsonValueKind.String &&
-            resultTypeNode.GetValue<string>() == "input_required")
+        bool isInputRequired = false;
+        try
+        {
+            isInputRequired =
+                result is JsonObject resultObject &&
+                resultObject.TryGetPropertyValue("resultType", out var resultTypeNode) &&
+                resultTypeNode is JsonValue resultTypeValue &&
+                resultTypeValue.TryGetValue(out string? resultType) &&
+                resultType == "input_required";
+        }
+        catch (InvalidOperationException)
+        {
+            // Treat an unreadable resultType or property name as not an InputRequiredResult.
+        }
+
+        if (isInputRequired)
         {
             return JsonSerializer.Deserialize(result, McpJsonUtilities.JsonContext.Default.InputRequiredResult);
         }
@@ -2353,12 +2403,25 @@ internal sealed partial class McpServerImpl : McpServer
         _requestHandlers[method] = async (request, cancellationToken) =>
         {
             // Check for MRTR retry: if requestState is present, look up the continuation.
-            if (request.Params is JsonObject paramsObj &&
-                paramsObj.TryGetPropertyValue("requestState", out var requestStateNode) &&
-                requestStateNode?.GetValueKind() == JsonValueKind.String &&
-                requestStateNode.GetValue<string>() is { } requestState)
+            if (request.Params is JsonObject paramsObj)
             {
-                if (_mrtrContinuations.TryRemove(requestState, out var existingContinuation))
+                string? requestState;
+                try
+                {
+                    requestState =
+                        paramsObj.TryGetPropertyValue("requestState", out var requestStateNode) &&
+                        requestStateNode is JsonValue requestStateValue &&
+                        requestStateValue.TryGetValue(out string? state)
+                            ? state
+                            : null;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new McpProtocolException($"Invalid request parameters: {ex.Message}", ex, McpErrorCode.InvalidParams);
+                }
+
+                if (requestState is not null &&
+                    _mrtrContinuations.TryRemove(requestState, out var existingContinuation))
                 {
                     // Implicit MRTR retry: resume the suspended handler with client responses.
                     IDictionary<string, InputResponse>? inputResponses = null;
@@ -2571,7 +2634,7 @@ internal sealed partial class McpServerImpl : McpServer
     [LoggerMessage(Level = LogLevel.Debug, Message = "An MRTR handler threw an unhandled exception.")]
     private partial void MrtrHandlerError(Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{EndpointName} ignored an unreadable '_meta/io.modelcontextprotocol/protocolVersion' value on '{Method}' and selected initialize-handshake semantics. The client may not be spec-compliant.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{EndpointName} could not determine the protocol version from request metadata '_meta/io.modelcontextprotocol/protocolVersion' on '{Method}' and selected initialize-handshake semantics. The client may not be spec-compliant.")]
     private partial void LogIgnoredUnreadableProtocolVersionMetadata(string endpointName, string method);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to deliver \"{NotificationMethod}\" to subscription \"{SubscriptionId}\".")]
