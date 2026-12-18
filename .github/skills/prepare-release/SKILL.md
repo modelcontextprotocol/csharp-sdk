@@ -75,7 +75,15 @@ Once the target is established:
 
    The usual cause is that the previous release shipped from a different branch than the one
    selected. Re-run Step 1 and choose the branch that actually contains the previous release, or
-   confirm with the user that a divergent source is intended and why.
+   confirm with the user that a divergent source is intended and why. The exception is a
+   [promotion](#promoting-a-servicing-branch-to-a-new-minor) of `release/{MAJOR}.x` to a newer MINOR, whose integration merge
+   contains both histories.
+5. **Exclude content that already shipped.** A backport can ship a change under a different commit,
+   one-for-one or squashed into an earlier "Prepare release" commit, so the original PR still appears
+   in the range. Flag range PRs cited in the notes of releases not on this branch's history, and
+   confirm with `git log --cherry-mark v{previous}...{target}` (`=` marks an equivalent commit) or,
+   for squashes, `git show {pr-commit} | git apply --reverse --check` in a worktree at `v{previous}`.
+   Never exclude on title alone; confirm exclusions at Step 10b.
 
 ### Step 3: Categorize and Attribute
 
@@ -91,12 +99,12 @@ Sort every PR into one of four categories. See [references/categorization.md](re
 **Entry format** — `* Description #PR by @author` with co-authors when present:
 ```
 * Description #PR by @author
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 ```
 
 **Attribution rules:**
 - Harvest `Co-authored-by` trailers from **all commits** in each PR (not just the merge commit) to identify co-authors. Do this for every PR regardless of primary author.
-- For Copilot-authored PRs, additionally check the `copilot_work_started` timeline event to identify the triggering user. That person becomes the primary author; `@Copilot` becomes a co-author.
+- Credit people only. Never credit Copilot or any other AI agent or model; drop their trailers. For agent-opened PRs, use the `copilot_work_started` timeline event to find the person who started the agent and credit them as primary author.
 - Omit the co-author parenthetical when there are none
 - Sort entries within each section by merge date (chronological)
 
@@ -127,7 +135,7 @@ Using the categorized PRs from Step 3 and confirmed breaking changes from Step 4
 
 After the version is confirmed:
 
-1. Create a local branch named `release-{version}` from the target commit (e.g., `release-2.0.0-preview.1`, `release-1.3.1`).
+1. Create a work branch from the target commit (typically `release-{version}`, e.g. `release-2.0.0-preview.1`, or the session's existing branch). Later steps refer to it as `{work-branch}`. For a promotion, see [Promoting a servicing branch to a new MINOR](#promoting-a-servicing-branch-to-a-new-minor).
 2. Update `src/Directory.Build.props`:
    - Set `<VersionPrefix>` to the confirmed stable component
    - Set `<VersionSuffix>` for prerelease versions, or clear it for stable versions; add the element if it is missing
@@ -135,6 +143,17 @@ After the version is confirmed:
 3. Build the solution to verify the version change compiles: `dotnet build`
 
 This step creates local changes only — nothing is committed or pushed yet.
+
+#### Promoting a servicing branch to a new MINOR
+
+This applies when the target is on `main` and the PR targets `release/{MAJOR}.x`. The target does
+not descend from the servicing branch, so instead of branching from the target, start
+`{work-branch}` from `{upstream}/release/{MAJOR}.x` and merge the target into it with
+`git merge --no-ff {target-sha}`. Then make the version bump as a separate commit. Record both
+merge parents for Step 12 and the PR description. The PR targets `release/{MAJOR}.x`, never `main`,
+so `main` gets no merge commits. It must be merged with a merge commit so the servicing branch keeps
+both ancestries. See [#2001](https://github.com/modelcontextprotocol/csharp-sdk/pull/2001) for an
+example.
 
 ### Step 7: Run API Compatibility Check
 
@@ -210,12 +229,14 @@ Compose the release notes that will appear in the PR description and serve as th
 5. **Test Improvements** — chronological
 6. **Repository Infrastructure Updates** — chronological
 7. **Acknowledgements**:
-   - New contributors (first contribution in this release)
+   - New contributors (first contribution in this release). Check their merged PRs before this
+     release's range and earlier releases' notes; any earlier contribution disqualifies.
    - Issue reporters (cite resolving PRs) — **excluding maintainers**. Acknowledgements exist to
      thank the community; a maintainer filing an issue in their own repository is ordinary
      project work, not a contribution to credit. Determine maintainer status via
      `gh api repos/{owner}/{repo}/collaborators/{user}/permission --jq .permission` and omit
-     anyone with `admin` or `write`. Maintainers still appear in the reviewers bullet.
+     anyone with `admin` or `write`. Maintainers still appear in the reviewers bullet. Surface a
+     former maintainer who now has only `read` as a close call for the user to decide.
    - PR reviewers (single bullet, sorted by review count, no count shown)
 8. **Full Changelog** link using the exact tag, including any suffix (for example, `v1.3.1` or `v2.0.0-preview.1`)
 
@@ -237,6 +258,8 @@ borderline ones, since the user cannot correct a call they were not shown:
 | PR | Title | Section | Why |
 |---|---|---|---|
 | #{number} | {title} | {section} | {what the placement turned on} |
+
+List PRs excluded as already shipped (Step 2 item 5) as rows too, with their evidence.
 
 Then explicitly surface the judgment calls, naming the PRs and the reasoning that made each one
 close:
@@ -263,10 +286,10 @@ reintroduced when publish-release refreshes the notes for late-arriving PRs.
 
 ### Step 11: Commit Changes
 
-Commit all changes to the `release-{version}` branch:
+Commit all changes to `{work-branch}`:
 
 1. Stage all modified files (version bump, compatibility suppressions, documentation updates, changelog updates)
-2. Commit with message: `Prepare release v{version}`
+2. Commit with message: `Prepare release v{version}`, with no AI agent `Co-authored-by` trailer
 3. Do **not** push yet
 
 ### Step 12: Present Release Summary
@@ -275,7 +298,7 @@ Present **all** of the following details to the user for review. The user must c
 
 1. **Version number** with brief rationale for why this SemVer level was selected
 2. **Source/base branch** selected in Step 1
-3. **Branch name** (e.g., `release-2.0.0-preview.1`, `release-1.3.1`)
+3. **Branch name** — the actual `{work-branch}`; for a promotion, also both merge parents
 4. **Remote** the branch would be pushed to (show the configured remote, typically `origin`)
 5. **Files changed** — list every file modified in the commit with a one-line summary of what changed in each:
    ```
@@ -304,12 +327,12 @@ open PR.
 
 Only after explicit user confirmation in Step 12:
 
-1. Push the `release-{version}` branch to the remote
-2. Create a pull request with `gh pr create --base {step-1-branch}`:
+1. Push `{work-branch}` to the remote
+2. Create a pull request with `gh pr create --base {step-1-branch} --head {work-branch}`:
    - **Title**: `Release v{version}`
    - **Base**: the source/base branch selected in Step 1
-   - **Head**: `release-{version}`
-   - **Description**: The assembled PR description (see PR Description Template below)
+   - **Head**: `{work-branch}`
+   - **Description**: The assembled PR description (see PR Description Template below); for a promotion, include both merge parents and that the PR must be merged with a merge commit
    - **Labels**: Apply appropriate labels (e.g., `release`)
 3. Present the PR URL to the user
 4. **Monitor CI to completion.** Creating the PR does not end this step. Watch every check on the new head SHA until it reaches a terminal state:
@@ -328,7 +351,7 @@ Only after explicit user confirmation in Step 12:
 - **PR adds sample code or tests but no `src/` changes**: Documentation Updates or Test Improvements, not "What's Changed" — the shipped packages did not change
 - **Issue reporter is a maintainer**: omit the acknowledgement; show it as an exclusion at Step 10b so the user can overrule
 - **User recategorizes after the PR is open**: update the PR body, and record the correction so publish-release does not re-derive the original category
-- **Copilot timeline missing**: fall back to `Co-authored-by` trailers to determine whether `@Copilot` should be a co-author; if still unclear, use `@Copilot` as primary author
+- **Agent timeline missing**: credit the person who drove the work, from human commit authors or trailers; if unclear, ask. Never credit the agent
 - **No breaking changes**: omit the Breaking Changes section from release notes entirely
 - **Single breaking change**: use the same numbered format as multiple
 - **No user-facing changes**: if all PRs are documentation, tests, or infrastructure, flag that a release may not be warranted and ask the user whether to proceed
@@ -374,7 +397,7 @@ Refer to the [C# SDK Versioning](https://csharp.sdk.modelcontextprotocol.io/v{MA
 
 ### What's Changed
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ### Documentation Updates
 
@@ -436,19 +459,19 @@ Refer to the [C# SDK Versioning](https://csharp.sdk.modelcontextprotocol.io/v{MA
 
 ## What's Changed
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ## Documentation Updates
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ## Test Improvements
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ## Repository Infrastructure Updates
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ## Acknowledgements
 

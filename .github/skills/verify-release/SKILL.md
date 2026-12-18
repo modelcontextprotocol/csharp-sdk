@@ -177,6 +177,8 @@ plainly whether the release is fully verified or what remains outstanding.
 | Packages on NuGet.org | ✅ {version} listed for all N packages |
 | Docs site | ✅ `/v2/` live, picker updated, root redirects |
 
+If the release shipped from `release/{MAJOR}.x`, check `VersionPrefix` in `src/Directory.Build.props` on `main`. If it is lower than the released version, say so in the report and offer the **bump-version** skill to raise `main` to the next MINOR. Until then, a baseline follow-up for the released version fails on `main` with `CP0003`.
+
 ## Remediation
 
 Both remediations require explicit user confirmation.
