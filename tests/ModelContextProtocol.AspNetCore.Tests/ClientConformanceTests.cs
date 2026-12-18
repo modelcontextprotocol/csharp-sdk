@@ -67,6 +67,7 @@ public class ClientConformanceTests
     [InlineData("auth/client-credentials-jwt")]
     [InlineData("auth/client-credentials-basic")]
     [InlineData("auth/enterprise-managed-authorization")]
+    [InlineData("auth/wif-jwt-bearer")]
     [InlineData("sep-2322-client-request-state")]
     [InlineData("json-schema-ref-no-deref")]
 
