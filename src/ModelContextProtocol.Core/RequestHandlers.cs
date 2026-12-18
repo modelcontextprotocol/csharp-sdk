@@ -100,9 +100,7 @@ internal sealed class RequestHandlers : Dictionary<string, Func<JsonRpcRequest, 
     {
         if (parameters is not JsonObject paramsObject ||
             typeInfo.Kind is not JsonTypeInfoKind.Object ||
-            !typeof(RequestParams).IsAssignableFrom(typeof(TParams)) ||
-            !paramsObject.TryGetPropertyValue("_meta", out JsonNode? metaNode) ||
-            metaNode is not JsonObject meta)
+            !typeof(RequestParams).IsAssignableFrom(typeof(TParams)))
         {
             return JsonSerializer.Deserialize(parameters, typeInfo);
         }
@@ -110,8 +108,17 @@ internal sealed class RequestHandlers : Dictionary<string, Func<JsonRpcRequest, 
         using var buffer = new PooledByteBufferWriter();
         try
         {
-            using (var writer = new Utf8JsonWriter(buffer))
+            JsonObject meta;
+            try
             {
+                if (!paramsObject.TryGetPropertyValue("_meta", out JsonNode? metaNode) ||
+                    metaNode is not JsonObject metaObject)
+                {
+                    return JsonSerializer.Deserialize(parameters, typeInfo);
+                }
+
+                meta = metaObject;
+                using var writer = new Utf8JsonWriter(buffer);
                 writer.WriteStartObject();
                 foreach (KeyValuePair<string, JsonNode?> property in paramsObject)
                 {
@@ -132,6 +139,12 @@ internal sealed class RequestHandlers : Dictionary<string, Func<JsonRpcRequest, 
                 }
 
                 writer.WriteEndObject();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                // Looking up "_meta" materializes every property name, which fails for names that aren't valid UTF-8.
+                // The node keeps its original state in that case, so the standard path reproduces the default behavior.
+                return JsonSerializer.Deserialize(parameters, typeInfo);
             }
 
             TParams? result = JsonSerializer.Deserialize(buffer.WrittenMemory.Span, typeInfo);
