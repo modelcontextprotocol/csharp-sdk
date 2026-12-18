@@ -64,4 +64,13 @@
     <ProjectReference Include="..\ModelContextProtocol.ConformanceServer\ModelContextProtocol.ConformanceServer.csproj" />
   </ItemGroup>
 
+  <!-- The bridge sample targets only net8.0, and its tests launch it from this project's output directory. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <ProjectReference Include="..\..\samples\StdioToHttpBridge\StdioToHttpBridge.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net8.0'">
+    <Compile Remove="StdioToHttpBridgeTests.cs" />
+  </ItemGroup>
+
 </Project>
