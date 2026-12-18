@@ -22,7 +22,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="All" />
+    <!-- These frameworks are no longer shipped, but are still in the validation baseline. -->
+    <PackageValidationBaselineFrameworkToIgnore Include="net8.0;net9.0" />
   </ItemGroup>
 
   <ItemGroup>
