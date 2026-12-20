@@ -31,6 +31,7 @@ If you use experimental APIs, you will get one of the diagnostics shown below. T
 | `MCPEXP002` | Experimental SDK extensibility APIs used to implement features in standalone packages without requiring Core to understand those features. For example, the Tasks package uses these APIs to extend the SDK while keeping the Tasks concept out of Core. This includes `McpClient`/`McpServer` subclassing, custom request handlers, alternate handlers and filters, client request filters (`McpClientOptions.RequestFilters`), Trace log redactors (`McpLogRedaction`), outgoing request interception, and `RunSessionHandler`. It also covers `McpClientTool.WithResultMarshaling`, which is experimental while its delegate signature, its relationship to `ReturnJsonSchema`, and its error signaling are validated by host feedback. These APIs remain experimental until additional extensibility scenarios validate the design. |
 | `MCPEXP003` | Experimental MCP Apps extension APIs. MCP Apps is the first official MCP extension (`io.modelcontextprotocol/ui`), enabling servers to deliver interactive UIs inside AI clients (see [MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx)). |
 | `MCPEXP005` | Experimental MCP Skills extension APIs (`io.modelcontextprotocol/skills`). The extension and its C# APIs are subject to change. |
+| `MCPEXP006` | Experimental MCP Files extension APIs (`io.modelcontextprotocol/files`): file arguments, inline and out-of-band uploads, and downloads. The [extension specification](https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/de5d3fb0e82cbc6ed3c5f2644704f6d81897106b/specification/draft/file-uploads.md) is a draft and its C# APIs are subject to change. |
 
 The experimental `McpServerRequestHandler.Handler` property now uses
 `McpRequestHandler<JsonNode?, JsonNode?>` rather than
@@ -58,6 +59,14 @@ Suppress `MCPEXP005` specifically in projects that intentionally consume these A
 ```
 
 This diagnostic is separate from the `MCPEXP002` Core extensibility APIs used to implement the extension.
+
+### MCPEXP006
+
+All public APIs in `ModelContextProtocol.Extensions.Files` are experimental. The Files extension is an experimental draft of the File Uploads Working Group and is not yet part of the MCP specification. Suppress `MCPEXP006` specifically in projects that intentionally consume these APIs:
+
+```xml
+<NoWarn>$(NoWarn);MCPEXP006</NoWarn>
+```
 
 ## Obsolete APIs
 

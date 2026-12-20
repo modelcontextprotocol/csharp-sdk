@@ -618,7 +618,7 @@ Within filters, you have access to:
 
 ## Client request filters
 
-Clients can wrap the requests they send with `McpClientOptions.RequestFilters` (experimental, `MCPEXP002`). Each `McpClientRequestFilter` receives the next `McpClientSendRequestHandler` and returns a handler that can inspect or change the request, inspect the response, or end the call by throwing.
+Clients can wrap the requests they send with `McpClientOptions.RequestFilters` (experimental, `MCPEXP002`). Each `McpClientRequestFilter` receives the next `McpClientSendRequestHandler` and returns a handler that can inspect or change the request, inspect the response, or end the call by throwing. The Files extension is built on them.
 
 - The first filter is outermost. The pipeline is built when the client is created; later additions are ignored.
 - A filter runs once per JSON-RPC exchange, including each retry of a multi round-trip request, so it sees an `input_required` result before the client resolves it.

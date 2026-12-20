@@ -18,6 +18,7 @@
 
   <!-- Product dependencies for .NET Standard and .NET Framework (test-only) targets -->
   <ItemGroup Condition="!$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net10.0'))">
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="$(System11Version)" />
     <PackageVersion Include="Microsoft.Bcl.Memory" Version="$(System11Version)" />
     <PackageVersion Include="Microsoft.Bcl.TimeProvider" Version="$(System11Version)" />
     <PackageVersion Include="System.Collections.Immutable" Version="$(System11Version)" />
@@ -31,11 +32,13 @@
   <!-- ASP.NET Core packages ship only for their matching .NET version -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(System10Version)" />
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="$(System10Version)" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(System10Version)" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(System11Version)" />
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="$(System11Version)" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(System11Version)" />
   </ItemGroup>
 

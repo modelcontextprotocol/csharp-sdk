@@ -1,0 +1,84 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0;netstandard2.0</TargetFrameworks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <PackageId>ModelContextProtocol.Extensions.Files</PackageId>
+    <Description>MCP Files extension (file uploads and downloads) for the .NET Model Context Protocol (MCP) SDK</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Suppress the experimental MCP warnings for internal usage -->
+    <NoWarn>$(NoWarn);MCPEXP001;MCPEXP002;MCPEXP006</NoWarn>
+    <!-- This package has not shipped yet; set the baseline to the first released version once it has. -->
+    <PackageValidationBaselineVersion />
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' != 'netstandard2.0'">
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <!-- CS0436: Allow ObsoleteAttribute to be redefined internally -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Common\Experimentals.cs" Link="Experimentals.cs" />
+    <Compile Include="..\Common\Throw.cs" Link="Throw.cs" />
+    <Compile Include="..\Common\McpProtocolVersions.cs" Link="McpProtocolVersions.cs" />
+  </ItemGroup>
+
+  <!--
+    Exclude polyfills inherited from Directory.Build.props and re-include only those this package uses or is likely
+    to use (attributes for nullable, required members, trimming and AOT; Stream, HttpContent, Task and collection
+    helpers). The unsafe-code encoding polyfills are not needed, so AllowUnsafeBlocks is off.
+  -->
+  <ItemGroup>
+    <Compile Remove="..\Common\Polyfills\**\*.cs" />
+    <Compile Include="..\Common\Polyfills\System\Diagnostics\CodeAnalysis\DynamicallyAccessedMembersAttribute.cs"
+             Link="Polyfills\DynamicallyAccessedMembersAttribute.cs" />
+    <Compile Include="..\Common\Polyfills\System\Diagnostics\CodeAnalysis\DynamicallyAccessedMemberTypes.cs"
+             Link="Polyfills\DynamicallyAccessedMemberTypes.cs" />
+    <Compile Include="..\Common\Polyfills\System\Diagnostics\CodeAnalysis\ExperimentalAttribute.cs"
+             Link="Polyfills\ExperimentalAttribute.cs" />
+    <Compile Include="..\Common\Polyfills\System\Diagnostics\CodeAnalysis\NullableAttributes.cs"
+             Link="Polyfills\NullableAttributes.cs" />
+    <Compile Include="..\Common\Polyfills\System\Diagnostics\CodeAnalysis\RequiresDynamicCodeAttribute.cs"
+             Link="Polyfills\RequiresDynamicCodeAttribute.cs" />
+    <Compile Include="..\Common\Polyfills\System\Diagnostics\CodeAnalysis\RequiresUnreferencedCode.cs"
+             Link="Polyfills\RequiresUnreferencedCode.cs" />
+    <Compile Include="..\Common\Polyfills\System\Diagnostics\CodeAnalysis\SetsRequiredMembersAttribute.cs"
+             Link="Polyfills\SetsRequiredMembersAttribute.cs" />
+    <Compile Include="..\Common\Polyfills\System\Diagnostics\CodeAnalysis\UnconditionalSuppressMessageAttribute.cs"
+             Link="Polyfills\UnconditionalSuppressMessageAttribute.cs" />
+    <Compile Include="..\Common\Polyfills\System\Collections\Generic\CollectionExtensions.cs"
+             Link="Polyfills\CollectionExtensions.cs" />
+    <Compile Include="..\Common\Polyfills\System\IO\StreamExtensions.cs"
+             Link="Polyfills\StreamExtensions.cs" />
+    <Compile Include="..\Common\Polyfills\System\Net\Http\HttpClientExtensions.cs"
+             Link="Polyfills\HttpClientExtensions.cs" />
+    <Compile Include="..\Common\Polyfills\System\Runtime\CompilerServices\CallerArgumentExpressionAttribute.cs"
+             Link="Polyfills\CallerArgumentExpressionAttribute.cs" />
+    <Compile Include="..\Common\Polyfills\System\Runtime\CompilerServices\CompilerFeatureRequiredAttribute.cs"
+             Link="Polyfills\CompilerFeatureRequiredAttribute.cs" />
+    <Compile Include="..\Common\Polyfills\System\Runtime\CompilerServices\IsExternalInit.cs"
+             Link="Polyfills\IsExternalInit.cs" />
+    <Compile Include="..\Common\Polyfills\System\Runtime\CompilerServices\RequiredMemberAttribute.cs"
+             Link="Polyfills\RequiredMemberAttribute.cs" />
+    <Compile Include="..\Common\Polyfills\System\Threading\CancellationTokenSourceExtensions.cs"
+             Link="Polyfills\CancellationTokenSourceExtensions.cs" />
+    <Compile Include="..\Common\Polyfills\System\Threading\Tasks\TaskExtensions.cs"
+             Link="Polyfills\TaskExtensions.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModelContextProtocol\ModelContextProtocol.csproj" />
+    <!-- Protects requestState and upload tickets with the app's Data Protection key ring. -->
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\PACKAGE.md" Pack="true" PackagePath="\README.md" />
+  </ItemGroup>
+
+</Project>
