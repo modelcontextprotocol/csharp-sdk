@@ -592,6 +592,23 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         {
             foreach (var property in serializedCapabilities.ToArray())
             {
+                // Merge extensions one level deeper: a per-request opt-in (such as tasks) must survive session-level
+                // extensions (such as files) rather than be replaced by them, and is the more specific setting.
+                if (property.Key == "extensions" &&
+                    property.Value is JsonObject sessionExtensions &&
+                    existingCapabilities["extensions"] is JsonObject requestExtensions)
+                {
+                    foreach (var extension in sessionExtensions)
+                    {
+                        if (!requestExtensions.ContainsKey(extension.Key))
+                        {
+                            requestExtensions[extension.Key] = extension.Value?.DeepClone();
+                        }
+                    }
+
+                    continue;
+                }
+
                 existingCapabilities[property.Key] = property.Value?.DeepClone();
             }
         }

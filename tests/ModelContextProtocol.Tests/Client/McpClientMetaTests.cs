@@ -325,6 +325,62 @@ public class McpClientMetaTests : ClientServerTestBase
         Assert.Null(Server.ClientCapabilities);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PerRequestClientCapabilities_AreMergedWithSessionExtensions(bool requestHasExtensions)
+    {
+        ClientCapabilities? observed = null;
+        Server.ServerOptions.ToolCollection?.Add(McpServerTool.Create(
+            (McpServer server) =>
+            {
+                observed = server.ClientCapabilities;
+                return "ok";
+            },
+            new() { Name = "extensions_probe_tool" }));
+
+        var clientOptions = new McpClientOptions
+        {
+            Capabilities = new ClientCapabilities
+            {
+                Extensions = new Dictionary<string, object>
+                {
+                    ["test/session"] = new JsonObject(),
+                    ["test/shared"] = new JsonObject { ["from"] = "session" },
+                },
+            },
+        };
+        await using McpClient client = await CreateMcpClientForServer(clientOptions);
+
+        // A per-request opt-in (as the Tasks extension adds) must survive the session-level extensions. Without one,
+        // the session-level extensions are carried over as they are.
+        var requestCapabilities = new JsonObject();
+        if (requestHasExtensions)
+        {
+            requestCapabilities["extensions"] = new JsonObject
+            {
+                ["test/request"] = new JsonObject(),
+                ["test/shared"] = new JsonObject { ["from"] = "request" },
+            };
+        }
+
+        await client.CallToolAsync(new CallToolRequestParams
+        {
+            Name = "extensions_probe_tool",
+            Meta = new JsonObject { [MetaKeys.ClientCapabilities] = requestCapabilities },
+        }, TestContext.Current.CancellationToken);
+
+        string[] expectedExtensions = requestHasExtensions
+            ? ["test/request", "test/session", "test/shared"]
+            : ["test/session", "test/shared"];
+        Assert.NotNull(observed?.Extensions);
+        Assert.Equal(expectedExtensions, observed.Extensions.Keys.OrderBy(k => k, StringComparer.Ordinal));
+
+        // The per-request setting is the more specific one and wins over the session-level setting for the same key.
+        var shared = JsonSerializer.SerializeToNode(observed.Extensions["test/shared"], McpJsonUtilities.DefaultOptions);
+        Assert.Equal(requestHasExtensions ? "request" : "session", shared?["from"]?.GetValue<string>());
+    }
+
     [Fact]
     public async Task OutgoingMessageFilter_UnderJuly2026Protocol_ObservesRequestScopedClientInfoAndCapabilities()
     {
