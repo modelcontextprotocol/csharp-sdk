@@ -95,14 +95,24 @@ internal sealed partial class StreamableHttpClientSessionTransport : TransportBa
                                           or McpErrorCode.HeaderMismatch;
 
     /// <summary>
-    /// Reads a JSON-RPC error envelope from an <c>application/json</c> response body, returning
-    /// <see langword="null"/> when the response isn't JSON, is empty, or doesn't parse to a
-    /// <see cref="JsonRpcError"/>. Shared with the auto-detecting transport so it can tell an MCP
+    /// Reads a JSON-RPC error envelope from an <c>application/json</c> response body, or from the first event of a
+    /// <c>text/event-stream</c> body, returning <see langword="null"/> when the response is neither, is empty, or
+    /// doesn't parse to a <see cref="JsonRpcError"/>. Shared with the auto-detecting transport so it can tell an MCP
     /// server that rejected the request apart from a non-MCP endpoint without throwing.
     /// </summary>
+    /// <remarks>
+    /// A Streamable HTTP server can choose the status code of a POST (for example 400 for <c>-32021</c>) and still
+    /// answer in SSE, as this SDK's server does for the SEP-2575 errors.
+    /// </remarks>
     internal static async Task<JsonRpcError?> TryReadJsonRpcErrorAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        if (response.Content.Headers.ContentType?.MediaType != "application/json")
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (mediaType == "text/event-stream")
+        {
+            return await TryReadJsonRpcErrorFromEventStreamAsync(response, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (mediaType != "application/json")
         {
             return null;
         }
@@ -131,6 +141,124 @@ internal sealed partial class StreamableHttpClientSessionTransport : TransportBa
             // Not a valid JSON-RPC error response — fall through to the standard HTTP exception path.
             return null;
         }
+    }
+
+    /// <summary>
+    /// The most bytes of a <c>text/event-stream</c> error body read while looking for the JSON-RPC error event.
+    /// </summary>
+    internal const int MaxEventStreamErrorBodyBytes = 1024 * 1024;
+
+    private static async Task<JsonRpcError?> TryReadJsonRpcErrorFromEventStreamAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        // The request was sent with ResponseHeadersRead, so the body may be a long-lived (or never-ending) stream.
+        // Read it incrementally and stop at the first message event, after MaxEventStreamErrorBodyBytes, or after
+        // ErrorBodyReadTimeout, so that a stalled or trickling body cannot hang the request. The bytes read are kept
+        // so that the caller can still include the body in an HttpRequestException.
+        var originalContent = response.Content;
+        var recordedBody = new MemoryStream();
+        JsonRpcError? error = null;
+        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        readCts.CancelAfter(HttpResponseMessageExtensions.ErrorBodyReadTimeout);
+        try
+        {
+            using var networkStream = await originalContent.ReadAsStreamAsync(readCts.Token).ConfigureAwait(false);
+            using var boundedStream = new BoundedRecordingReadStream(networkStream, recordedBody, MaxEventStreamErrorBodyBytes);
+            await foreach (SseItem<string> sseEvent in SseParser.Create(boundedStream).EnumerateAsync(readCts.Token).ConfigureAwait(false))
+            {
+                if (sseEvent.EventType != "message" || string.IsNullOrEmpty(sseEvent.Data))
+                {
+                    continue;
+                }
+
+                // Only the first message can be the error response to the POST.
+                error = JsonSerializer.Deserialize(sseEvent.Data, McpJsonUtilities.JsonContext.Default.JsonRpcMessage) as JsonRpcError;
+                break;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Not a readable event stream, or the read timed out — fall through to the standard HTTP exception path.
+        }
+        finally
+        {
+            // Replace the partially consumed content with the bytes read so far. Disposing the original content also
+            // abandons the rest of a stream that would otherwise never end. The reads have completed and nothing writes to
+            // recordedBody anymore, so its buffer can back the new content without a copy.
+            var bufferedContent = new ByteArrayContent(recordedBody.GetBuffer(), 0, (int)recordedBody.Length);
+            foreach (var header in originalContent.Headers)
+            {
+                bufferedContent.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
+
+            bufferedContent.Headers.ContentLength = recordedBody.Length;
+            response.Content = bufferedContent;
+            originalContent.Dispose();
+        }
+
+        return error;
+    }
+
+    /// <summary>
+    /// A read-only stream that copies every byte it reads into <c>recording</c> and reports the end of the stream
+    /// once <c>maxBytes</c> have been read.
+    /// </summary>
+    private sealed class BoundedRecordingReadStream(Stream inner, MemoryStream recording, int maxBytes) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        // A zero-byte read on a network stream can wait for data, so stop at the cap without touching the inner stream.
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (Clamp(count) == 0)
+            {
+                return 0;
+            }
+
+            int read = inner.Read(buffer, offset, Clamp(count));
+            recording.Write(buffer, offset, read);
+            return read;
+        }
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            if (Clamp(count) == 0)
+            {
+                return 0;
+            }
+
+            int read = await inner.ReadAsync(buffer, offset, Clamp(count), cancellationToken).ConfigureAwait(false);
+            recording.Write(buffer, offset, read);
+            return read;
+        }
+
+#if NET
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Clamp(buffer.Length) == 0)
+            {
+                return 0;
+            }
+
+            int read = await inner.ReadAsync(buffer.Slice(0, Clamp(buffer.Length)), cancellationToken).ConfigureAwait(false);
+            recording.Write(buffer.Span.Slice(0, read));
+            return read;
+        }
+#endif
+
+        private int Clamp(int count) => (int)Math.Min(count, maxBytes - recording.Length);
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     // This is used by the auto transport so it can fall back and try SSE given a non-200 response without catching an exception.
