@@ -85,3 +85,22 @@ Lastly, the client must configure a notification handler for <xref:ModelContextP
 The following example simply writes the log messages to the console.
 
 [!code-csharp[](samples/client/Program.cs?name=snippet_LoggingHandler)]
+
+### Redaction of the SDK's own Trace logs
+
+Separately from the MCP logging utility, the SDK writes its own diagnostics through the `ILoggerFactory` you pass to clients, servers and transports. At the `Trace` level these logs include the full JSON-RPC messages that are sent and received, so treat `Trace` logs as sensitive and do not enable them in production.
+
+Before such a message is logged, the SDK replaces the `requestState` of a multi round-trip request, in the `input_required` result and in the retry, with `[REDACTED]`. Extension packages can redact values that only they understand with <xref:ModelContextProtocol.McpLogRedaction.AddRedactor*>, an experimental API (`MCPEXP002`). A redactor receives a private copy of each logged message as a `JsonObject` and changes it in place; redactors are process-wide, run only when `Trace` logging is enabled, and never change the messages that are sent or processed.
+
+```csharp
+#pragma warning disable MCPEXP002
+
+// Register once per process, for example from a static initializer.
+McpLogRedaction.AddRedactor(message =>
+{
+    if (message["result"]?["_meta"] is JsonObject meta && meta.ContainsKey("com.example/secret"))
+    {
+        meta["com.example/secret"] = McpLogRedaction.RedactedValue;
+    }
+});
+```
