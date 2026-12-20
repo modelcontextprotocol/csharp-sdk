@@ -21,6 +21,9 @@ namespace ModelContextProtocol;
 /// <item><description>
 /// <c>MCPEXP005</c> covers the experimental MCP Skills extension APIs.
 /// </description></item>
+/// <item><description>
+/// <c>MCPEXP006</c> covers the experimental MCP Files extension APIs.
+/// </description></item>
 /// </list>
 /// <para>
 /// When an experimental API is associated with an experimental specification, the message
@@ -82,6 +85,21 @@ internal static class Experimentals
     /// URL for the experimental MCP Skills extension APIs.
     /// </summary>
     public const string Skills_Url = "https://github.com/modelcontextprotocol/csharp-sdk/blob/main/docs/list-of-diagnostics.md#mcpexp005";
+
+    /// <summary>
+    /// Diagnostic ID for experimental MCP Files extension APIs (<c>io.modelcontextprotocol/files</c>).
+    /// </summary>
+    public const string Files_DiagnosticId = "MCPEXP006";
+
+    /// <summary>
+    /// Message for the experimental MCP Files extension APIs.
+    /// </summary>
+    public const string Files_Message = "The MCP Files extension is a draft and subject to change.";
+
+    /// <summary>
+    /// URL for the experimental MCP Files extension APIs.
+    /// </summary>
+    public const string Files_Url = "https://github.com/modelcontextprotocol/csharp-sdk/blob/main/docs/list-of-diagnostics.md#mcpexp006";
 
     /// <summary>
     /// Diagnostic ID for SDK extensibility APIs that enable independently packaged features,
