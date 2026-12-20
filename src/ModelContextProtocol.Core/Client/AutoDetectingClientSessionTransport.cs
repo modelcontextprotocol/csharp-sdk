@@ -91,10 +91,12 @@ internal sealed partial class AutoDetectingClientSessionTransport : ITransport
                 // only for the remaining unrecognized 400/404/405 responses (including a JSON-RPC-
                 // bodied 405 that is not a recognized modern error).
                 //
-                // TryReadJsonRpcErrorAsync may already have buffered application/json content;
-                // HttpContent returns that buffer, so this is safe (not a second stream consumption).
-                // For common non-JSON errors (415, 405, plain text) TryReadJsonRpcErrorAsync returns
-                // early on the content type, so there is no double read.
+                // TryReadJsonRpcErrorAsync may already have read the body: HttpContent buffers
+                // application/json content it read as a string, and for text/event-stream content it
+                // replaces response.Content with the (at most 1 MiB) prefix it read, so reading the body
+                // again here is safe (not a second stream consumption). For common non-JSON errors (415,
+                // 405, plain text) TryReadJsonRpcErrorAsync returns early on the content type, so there is
+                // no double read.
                 var streamableHttpError = await HttpResponseMessageExtensions.CreateHttpRequestExceptionWithBodyAsync(response, cancellationToken).ConfigureAwait(false);
 
                 // Preserve #1855: unrecognized server/discover 400/404 must reach the initialize
