@@ -335,7 +335,7 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                         {
                             if (_logger.IsEnabled(LogLevel.Trace))
                             {
-                                LogMessageHandlerExceptionSensitive(EndpointName, message.GetType().Name, JsonSerializer.Serialize(message, McpJsonUtilities.JsonContext.Default.JsonRpcMessage), ex);
+                                LogMessageHandlerExceptionSensitive(EndpointName, message.GetType().Name, TraceLogRedaction.Format(message), ex);
                             }
                             else
                             {
@@ -727,7 +727,7 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
 
                 if (_logger.IsEnabled(LogLevel.Trace))
                 {
-                    LogRequestResponseReceivedSensitive(EndpointName, request.Method, success.Result?.ToJsonString() ?? "null");
+                    LogRequestResponseReceivedSensitive(EndpointName, request.Method, TraceLogRedaction.FormatResult(success));
                 }
                 else
                 {
@@ -825,7 +825,7 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
             {
                 if (_logger.IsEnabled(LogLevel.Trace))
                 {
-                    LogSendingRequestSensitive(EndpointName, request.Method, JsonSerializer.Serialize(msg, McpJsonUtilities.JsonContext.Default.JsonRpcMessage));
+                    LogSendingRequestSensitive(EndpointName, request.Method, TraceLogRedaction.Format(msg));
                 }
                 else
                 {
@@ -836,7 +836,7 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
             {
                 if (_logger.IsEnabled(LogLevel.Trace))
                 {
-                    LogSendingMessageSensitive(EndpointName, JsonSerializer.Serialize(msg, McpJsonUtilities.JsonContext.Default.JsonRpcMessage));
+                    LogSendingMessageSensitive(EndpointName, TraceLogRedaction.Format(msg));
                 }
                 else
                 {
