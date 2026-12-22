@@ -139,6 +139,18 @@ public class McpServerCardDiscoveryTests
         Assert.Throws<JsonException>(() => McpServerCard.Validate(document.RootElement));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"remotes\":[]")]
+    [InlineData(",\"remotes\":{}")]
+    public void RejectsCardsWithoutRemotes(string remotes)
+    {
+        using var document = JsonDocument.Parse($$"""
+            {"$schema":"{{McpServerCard.SchemaUri}}","name":"com.example/mcp","version":"1.0.0","description":"Test card"{{remotes}}}
+            """);
+        Assert.Throws<JsonException>(() => McpServerCard.Validate(document.RootElement));
+    }
+
     private sealed class MockHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

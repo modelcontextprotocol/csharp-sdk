@@ -133,6 +133,12 @@ public static class McpServerCard
             Require(card, "_meta", JsonValueKind.Object);
         }
 
+        // Server Cards exist to advertise remote connectivity, so at least one remote is required.
+        if (Require(card, "remotes", JsonValueKind.Array).GetArrayLength() == 0)
+        {
+            throw new JsonException("A Server Card must declare at least one remote.");
+        }
+
         ValidateItems(card, "remotes", remote =>
         {
             if (GetString(remote, "type") is not ("streamable-http" or "sse"))

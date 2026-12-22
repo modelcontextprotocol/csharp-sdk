@@ -16,7 +16,7 @@ public class McpServerCardEndpointTests(ITestOutputHelper output) : KestrelInMem
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var card = JsonDocument.Parse($$"""
-            {"$schema":"{{McpServerCard.SchemaUri}}","name":"com.example/test","version":"1.0.0","description":"Example"}
+            {"$schema":"{{McpServerCard.SchemaUri}}","name":"com.example/test","version":"1.0.0","description":"Example","remotes":[{"type":"streamable-http","url":"https://example.com/mcp"}]}
             """);
         using var catalog = JsonDocument.Parse($$"""
             {"specVersion":"1.0","entries":[{"identifier":"urn:air:example.com:mcp:test","type":"{{McpServerCard.MediaType}}","url":"https://example.com/mcp/server-card"}]}
@@ -57,5 +57,16 @@ public class McpServerCardEndpointTests(ITestOutputHelper output) : KestrelInMem
         Assert.Equal("*", Assert.Single(allowed.Headers.GetValues("Access-Control-Allow-Origin")));
         Assert.Equal("GET", Assert.Single(allowed.Headers.GetValues("Access-Control-Allow-Methods")));
         Assert.Contains("If-None-Match", string.Join(",", allowed.Headers.GetValues("Access-Control-Allow-Headers")));
+    }
+
+    [Fact]
+    public async Task MapMcpServerCardRejectsCardWithoutRemotes()
+    {
+        using var card = JsonDocument.Parse($$"""
+            {"$schema":"{{McpServerCard.SchemaUri}}","name":"com.example/test","version":"1.0.0","description":"Example"}
+            """);
+
+        await using var app = Builder.Build();
+        Assert.Throws<JsonException>(() => app.MapMcpServerCard("/mcp/server-card", card.RootElement));
     }
 }
