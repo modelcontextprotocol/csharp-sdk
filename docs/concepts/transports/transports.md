@@ -323,6 +323,16 @@ When using a custom route, Streamable HTTP clients should connect directly to th
 
 For containerized deployments of ASP.NET Core servers, see [Docker deployment](../deployment/docker.md).
 
+### Server Card discovery (experimental)
+
+[SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127) Server Cards advertise how to reach a remote MCP server. They do not list tools, prompts, or resources and are not enabled by `MapMcp`.
+
+To publish a card with ASP.NET Core, pass a Server Card JSON document to `app.MapMcpServerCard("/mcp/server-card", card.RootElement)` alongside `app.MapMcp("/mcp")`. Publish an AI Catalog at the domain root with `app.MapMcpAiCatalog(catalog.RootElement)`. Each MCP catalog entry must have the type `application/mcp-server-card+json` and exactly one of an absolute `url` for a hosted card or inline `data`. The endpoints publish public metadata, support CORS and conditional GETs, and should be served over HTTPS in production. Do not include credentials or internal endpoints.
+
+Clients can call `McpServerCardDiscovery.FetchCatalogAsync(origin)` and pass a hosted entry's exact URL to `FetchServerCardAsync`. Respect the returned `CacheControl` directives, and pass the previous ETag for the same URL when revalidating. If the returned document is null (`304 Not Modified`), reuse the previous document. The client removes extension information from inline cards and from hosted card remotes unless their untemplated URL shares the card's HTTPS origin and no redirect crossed origins. Always prefer information from the live MCP connection over anything advertised in a card.
+
+These APIs require opting into the `MCPEXP001` experimental diagnostic.
+
 ### SSE transport (legacy)
 
 The [SSE (Server-Sent Events)] transport is a legacy mechanism that uses unidirectional server-to-client streaming with a separate HTTP endpoint for client-to-server messages. New implementations should prefer Streamable HTTP.

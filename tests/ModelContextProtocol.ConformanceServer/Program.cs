@@ -9,11 +9,20 @@ using ModelContextProtocol.Extensions.Tasks;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ModelContextProtocol.ConformanceServer;
 
 public class Program
 {
+    private static readonly Implementation s_statelessServerInfo = new()
+    {
+        Name = "io.modelcontextprotocol/csharp-conformance",
+        Title = "C# SDK Conformance Server",
+        Description = "An MCP server for SDK conformance testing.",
+        Version = "1.0.0",
+    };
+
     public static async Task MainAsync(string[] args, ILoggerProvider? loggerProvider = null, CancellationToken cancellationToken = default)
     {
         var app = new Program().CreateApplication(args, loggerProvider);
@@ -43,6 +52,26 @@ public class Program
 
         app.MapMcp();
 
+        app.MapMcpServerCard("/stateless/server-card", _ =>
+        {
+            var card = new JsonObject
+            {
+                ["$schema"] = McpServerCard.SchemaUri,
+                ["name"] = s_statelessServerInfo.Name,
+                ["title"] = s_statelessServerInfo.Title,
+                ["description"] = s_statelessServerInfo.Description,
+                ["version"] = s_statelessServerInfo.Version,
+                ["remotes"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "streamable-http",
+                    ["url"] = $"{app.Urls.Single().TrimEnd('/')}/stateless",
+                    ["supportedProtocolVersions"] = new JsonArray("2026-07-28"),
+                }),
+            };
+            using var document = JsonDocument.Parse(card.ToJsonString());
+            return document.RootElement.Clone();
+        });
+
         app.MapGet("/health", () => "Healthy");
 
         return app;
@@ -58,7 +87,13 @@ public class Program
     {
         services.AddDistributedMemoryCache();
         var mcpServerBuilder = services
-            .AddMcpServer()
+            .AddMcpServer(options =>
+            {
+                if (stateless)
+                {
+                    options.ServerInfo = s_statelessServerInfo;
+                }
+            })
             .WithHttpTransport(options => options.Stateless = stateless)
             .WithDistributedCacheEventStreamStore()
             .WithSkills(ConformanceSkills.CreateSkills())

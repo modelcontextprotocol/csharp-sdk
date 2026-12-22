@@ -60,10 +60,25 @@ jobs:
     - name: 📦 Install pinned npm dependencies for tests
       run: npm ci
 
+    # Keep the published runner for the existing suite until conformance PR #605 merges and ships.
+    - name: Check out pinned Server Card conformance runner
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: modelcontextprotocol/conformance
+        ref: 057e2a560ca3a0086e458983bef9be5f013a3d04
+        path: artifacts/conformance-server-card
+        persist-credentials: false
+
+    - name: Build pinned Server Card conformance runner
+      working-directory: artifacts/conformance-server-card
+      run: npm ci
+
     - name: 🏗️ Build
       run: make build CONFIGURATION=${{ matrix.configuration }}
 
     - name: 🧪 Test
+      env:
+        MCP_SERVER_CARD_CONFORMANCE_RUNNER: ${{ github.workspace }}/artifacts/conformance-server-card/dist/index.js
       run: make test CONFIGURATION=${{ matrix.configuration }}
 
     - name: 🧪 AOT Compatibility

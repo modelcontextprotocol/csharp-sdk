@@ -48,6 +48,12 @@ internal static class Experimentals
     /// </remarks>
     public const string SpecificationFeature_DiagnosticId = "MCPEXP001";
 
+    /// <summary>The compiler diagnostic message for experimental Server Card APIs.</summary>
+    public const string ServerCard_Message = "SEP-2127 Server Card discovery is experimental and subject to change.";
+
+    /// <summary>The SEP introducing Server Card discovery.</summary>
+    public const string ServerCard_Url = "https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127";
+
     /// <summary>
     /// Diagnostic ID for experimental MCP Apps extension APIs.
     /// </summary>
