@@ -1225,7 +1225,7 @@ public class McpServerTests : LoggedTest
                 receivedMessage.TrySetResult(response);
         };
 
-        await transport.SendMessageAsync(
+        await transport.SendClientMessageAsync(
             new JsonRpcRequest
             {
                 Method = method,
@@ -1238,6 +1238,7 @@ public class McpServerTests : LoggedTest
         var response = await receivedMessage.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
         var error = Assert.IsType<JsonRpcError>(response);
         Assert.Equal((int)McpErrorCode.InvalidParams, error.Error.Code);
+        Assert.StartsWith("Invalid request parameters:", error.Error.Message);
         Assert.False(handlerCalled);
 
         await transport.DisposeAsync();
