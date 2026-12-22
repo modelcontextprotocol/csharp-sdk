@@ -182,7 +182,8 @@ public class McpTaskStoreTests : ClientServerTestBase
             }
         }
 
-        Assert.IsType<CompletedTaskResult>(taskResult);
+        var completed = Assert.IsType<CompletedTaskResult>(taskResult);
+        Assert.Equal("complete", completed.Result.GetProperty("resultType").GetString());
     }
 
     [Fact]
@@ -242,6 +243,7 @@ public class McpTaskStoreTests : ClientServerTestBase
         var completed = Assert.IsType<CompletedTaskResult>(taskResult);
         // The tool result has isError: true
         Assert.True(completed.Result.GetProperty("isError").GetBoolean());
+        Assert.Equal("complete", completed.Result.GetProperty("resultType").GetString());
     }
 
     [Fact]
