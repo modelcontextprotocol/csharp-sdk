@@ -38,8 +38,8 @@ public class McpServerCardTests
 
     [Theory]
     [InlineData("\"type\":\"streamable-http\"", "\"type\":\"stdio\"")]
-    [InlineData("\"extensionsInfo\":{\"example\":{}}", "\"extensionsInfo\":{\"example\":null}")]
-    [InlineData("\"description\": \"Test card\"", "\"description\": \"Test card\", \"packages\":[]")]
+    [InlineData("https://example.com/mcp", "https://user@example.com/mcp")]
+    [InlineData("\"description\": \"Test card\"", "\"description\": \"\"")]
     [InlineData("\"name\": \"com.example/mcp\"", "\"name\": \"not-namespaced\"")]
     public void RejectsInvalidCards(string valid, string invalid)
     {

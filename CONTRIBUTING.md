@@ -68,14 +68,6 @@ dotnet test tests/ModelContextProtocol.Tests/
 
 Tools like Visual Studio, JetBrains Rider, and VS Code also provide integrated test runners that can be used to run and debug individual tests.
 
-### Running Server Card conformance
-
-The `sep-2127-server-card` scenario depends on [conformance PR #605](https://github.com/modelcontextprotocol/conformance/pull/605) until it ships in the published runner. CI builds commit `057e2a560ca3a0086e458983bef9be5f013a3d04` separately to leave the existing npm pin unchanged. To run the scenario locally, check out that commit, run `npm ci` in the conformance checkout, and set `MCP_SERVER_CARD_CONFORMANCE_RUNNER` to the absolute path of its `dist/index.js`. Then run:
-
-```shell
-dotnet test tests/ModelContextProtocol.AspNetCore.Tests --filter FullyQualifiedName~RunServerCardConformanceTest
-```
-
 ### Writing Tests
 
 The test projects include shared infrastructure in `tests/Common/Utils/` that most tests build on. Familiarize yourself with these helpers before writing new tests.

@@ -1,5 +1,4 @@
 using ModelContextProtocol.Tests.Utils;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace ModelContextProtocol.ConformanceTests;
@@ -17,33 +16,6 @@ public class ServerConformanceTests(
     ConformanceServerFixture fixture,
     ITestOutputHelper output)
 {
-    [Fact]
-    public async Task RunServerCardConformanceTest()
-    {
-        var runner = Environment.GetEnvironmentVariable("MCP_SERVER_CARD_CONFORMANCE_RUNNER");
-        Assert.SkipWhen(string.IsNullOrEmpty(runner), "Set MCP_SERVER_CARD_CONFORMANCE_RUNNER to the pinned SEP-2127 runner's dist/index.js.");
-        Assert.True(File.Exists(runner), $"Pinned SEP-2127 conformance runner was not found: {runner}");
-
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = "node",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            ArgumentList =
-            {
-                runner, "server", "--url", fixture.StatelessServerUrl, "--scenario", "sep-2127-server-card",
-                "--spec-version", "2026-07-28", "--force",
-            },
-        };
-        var result = await NodeHelpers.RunServerConformanceAsync(
-            "", cancellationToken: TestContext.Current.CancellationToken, processStartInfo: startInfo);
-
-        output.WriteLine(result.Output);
-        Assert.True(result.Success, $"Server Card conformance failed.\n{result.Output}\n{result.Error}");
-        Assert.Matches(@"(?m)^[ \t]*Passed:[ \t]*18/18, 0 failed, 0 warnings[ \t]*\r?$", result.Output);
-    }
-
     [Theory]
     [InlineData("sep-2640-skills-enumeration", "2026-07-28")]
     [InlineData("sep-2640-skills-manifest", "2026-07-28")]

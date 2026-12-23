@@ -9,20 +9,11 @@ using ModelContextProtocol.Extensions.Tasks;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace ModelContextProtocol.ConformanceServer;
 
 public class Program
 {
-    private static readonly Implementation s_statelessServerInfo = new()
-    {
-        Name = "io.modelcontextprotocol/csharp-conformance",
-        Title = "C# SDK Conformance Server",
-        Description = "An MCP server for SDK conformance testing.",
-        Version = "1.0.0",
-    };
-
     public static async Task MainAsync(string[] args, ILoggerProvider? loggerProvider = null, CancellationToken cancellationToken = default)
     {
         var app = new Program().CreateApplication(args, loggerProvider);
@@ -52,42 +43,6 @@ public class Program
 
         app.MapMcp();
 
-        // Server Cards are static and validated when mapped, so the advertised remote must be
-        // the configured public URL rather than anything derived from the request.
-        if (Uri.TryCreate(builder.Configuration[WebHostDefaults.ServerUrlsKey]?.Split(';')[0], UriKind.Absolute, out var publicUrl) &&
-            publicUrl.Port != 0)
-        {
-            var card = new JsonObject
-            {
-                ["$schema"] = McpServerCard.SchemaUri,
-                ["name"] = s_statelessServerInfo.Name,
-                ["title"] = s_statelessServerInfo.Title,
-                ["description"] = s_statelessServerInfo.Description,
-                ["version"] = s_statelessServerInfo.Version,
-                ["remotes"] = new JsonArray(new JsonObject
-                {
-                    ["type"] = "streamable-http",
-                    ["url"] = new Uri(publicUrl, "/stateless").ToString(),
-                    ["supportedProtocolVersions"] = new JsonArray("2026-07-28"),
-                }),
-            };
-            using var document = JsonDocument.Parse(card.ToJsonString());
-            app.MapMcpServerCard("/stateless/server-card", document.RootElement.Clone());
-
-            var catalog = new JsonObject
-            {
-                ["specVersion"] = "1.0",
-                ["entries"] = new JsonArray(new JsonObject
-                {
-                    ["identifier"] = "urn:air:io.modelcontextprotocol:mcp:csharp-conformance",
-                    ["type"] = McpServerCard.MediaType,
-                    ["url"] = new Uri(publicUrl, "/stateless/server-card").ToString(),
-                }),
-            };
-            using var catalogDocument = JsonDocument.Parse(catalog.ToJsonString());
-            app.MapMcpAiCatalog(catalogDocument.RootElement.Clone());
-        }
-
         app.MapGet("/health", () => "Healthy");
 
         return app;
@@ -103,13 +58,7 @@ public class Program
     {
         services.AddDistributedMemoryCache();
         var mcpServerBuilder = services
-            .AddMcpServer(options =>
-            {
-                if (stateless)
-                {
-                    options.ServerInfo = s_statelessServerInfo;
-                }
-            })
+            .AddMcpServer()
             .WithHttpTransport(options => options.Stateless = stateless)
             .WithDistributedCacheEventStreamStore()
             .WithSkills(ConformanceSkills.CreateSkills())
