@@ -75,7 +75,7 @@ public static class McpServerCard
         }
     }
 
-    internal static bool TryGetHttpUri(string? value, [NotNullWhen(true)] out Uri? uri) =>
+    private static bool TryGetHttpUri(string? value, [NotNullWhen(true)] out Uri? uri) =>
         Uri.TryCreate(value, UriKind.Absolute, out uri) &&
         uri.Scheme is "http" or "https" && uri.Host.Length > 0 && uri.UserInfo.Length == 0;
 

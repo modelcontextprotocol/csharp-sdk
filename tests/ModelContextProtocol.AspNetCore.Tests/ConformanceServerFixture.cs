@@ -26,8 +26,16 @@ public sealed class ConformanceServerFixture : IAsyncLifetime
     private bool _startupOutcomeObserved;
 
     public ConformanceServerFixture()
-        : this(() => new ConformanceServer.Program().CreateApplication(["--urls", "http://127.0.0.1:0"]))
+        : this(() => new ConformanceServer.Program().CreateApplication(["--urls", $"http://127.0.0.1:{GetFreeLoopbackPort()}"]))
     {
+    }
+
+    // The conformance server's static Server Card advertises its configured URL, so bind a concrete port.
+    private static int GetFreeLoopbackPort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     internal ConformanceServerFixture(Func<WebApplication> createApplication)

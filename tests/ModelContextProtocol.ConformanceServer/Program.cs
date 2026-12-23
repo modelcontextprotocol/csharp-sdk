@@ -52,7 +52,10 @@ public class Program
 
         app.MapMcp();
 
-        app.MapMcpServerCard("/stateless/server-card", _ =>
+        // Server Cards are static and validated when mapped, so the advertised remote must be
+        // the configured public URL rather than anything derived from the request.
+        if (Uri.TryCreate(builder.Configuration[WebHostDefaults.ServerUrlsKey]?.Split(';')[0], UriKind.Absolute, out var publicUrl) &&
+            publicUrl.Port != 0)
         {
             var card = new JsonObject
             {
@@ -64,13 +67,26 @@ public class Program
                 ["remotes"] = new JsonArray(new JsonObject
                 {
                     ["type"] = "streamable-http",
-                    ["url"] = $"{app.Urls.Single().TrimEnd('/')}/stateless",
+                    ["url"] = new Uri(publicUrl, "/stateless").ToString(),
                     ["supportedProtocolVersions"] = new JsonArray("2026-07-28"),
                 }),
             };
             using var document = JsonDocument.Parse(card.ToJsonString());
-            return document.RootElement.Clone();
-        });
+            app.MapMcpServerCard("/stateless/server-card", document.RootElement.Clone());
+
+            var catalog = new JsonObject
+            {
+                ["specVersion"] = "1.0",
+                ["entries"] = new JsonArray(new JsonObject
+                {
+                    ["identifier"] = "urn:air:io.modelcontextprotocol:mcp:csharp-conformance",
+                    ["type"] = McpServerCard.MediaType,
+                    ["url"] = new Uri(publicUrl, "/stateless/server-card").ToString(),
+                }),
+            };
+            using var catalogDocument = JsonDocument.Parse(catalog.ToJsonString());
+            app.MapMcpAiCatalog(catalogDocument.RootElement.Clone());
+        }
 
         app.MapGet("/health", () => "Healthy");
 

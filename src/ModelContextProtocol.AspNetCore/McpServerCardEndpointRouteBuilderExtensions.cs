@@ -23,26 +23,7 @@ public static class McpServerCardEndpointRouteBuilderExtensions
         this IEndpointRouteBuilder endpoints, [StringSyntax("Route")] string pattern, JsonElement card)
     {
         McpServerCard.Validate(card);
-        var representation = new Representation(card);
-        return MapDocument(endpoints, pattern, McpServerCard.MediaType, _ => representation);
-    }
-
-    /// <summary>Serves a public Server Card generated for the request.</summary>
-    /// <param name="endpoints">The application's endpoint route builder.</param>
-    /// <param name="pattern">The route where the card is hosted.</param>
-    /// <param name="createCard">Creates a public card from trusted configuration. The result is validated before serving.</param>
-    /// <returns>A builder for additional endpoint conventions.</returns>
-    [Experimental(Experimentals.SpecificationFeature_DiagnosticId, Message = Experimentals.ServerCard_Message, UrlFormat = Experimentals.ServerCard_Url)]
-    public static IEndpointConventionBuilder MapMcpServerCard(
-        this IEndpointRouteBuilder endpoints, [StringSyntax("Route")] string pattern, Func<HttpContext, JsonElement> createCard)
-    {
-        ArgumentNullException.ThrowIfNull(createCard);
-        return MapDocument(endpoints, pattern, McpServerCard.MediaType, context =>
-        {
-            var card = createCard(context);
-            McpServerCard.Validate(card);
-            return new Representation(card);
-        });
+        return MapDocument(endpoints, pattern, McpServerCard.MediaType, new Representation(card));
     }
 
     /// <summary>Serves the domain-wide public AI Catalog at <c>/.well-known/ai-catalog.json</c>.</summary>
@@ -53,12 +34,11 @@ public static class McpServerCardEndpointRouteBuilderExtensions
     public static IEndpointConventionBuilder MapMcpAiCatalog(this IEndpointRouteBuilder endpoints, JsonElement catalog)
     {
         McpServerCard.ValidateCatalog(catalog);
-        var representation = new Representation(catalog);
-        return MapDocument(endpoints, McpServerCard.CatalogPath, McpServerCard.CatalogMediaType, _ => representation);
+        return MapDocument(endpoints, McpServerCard.CatalogPath, McpServerCard.CatalogMediaType, new Representation(catalog));
     }
 
     private static IEndpointConventionBuilder MapDocument(
-        IEndpointRouteBuilder endpoints, string pattern, string mediaType, Func<HttpContext, Representation> getRepresentation)
+        IEndpointRouteBuilder endpoints, string pattern, string mediaType, Representation representation)
     {
         return endpoints.MapMethods(pattern, [HttpMethods.Get, HttpMethods.Options], async context =>
         {
@@ -74,7 +54,6 @@ public static class McpServerCardEndpointRouteBuilderExtensions
                 return;
             }
 
-            var representation = getRepresentation(context);
             response.Headers.CacheControl = "public, max-age=3600";
             response.GetTypedHeaders().ETag = representation.EntityTag;
             if (context.Request.GetTypedHeaders().IfNoneMatch.Any(candidate =>
