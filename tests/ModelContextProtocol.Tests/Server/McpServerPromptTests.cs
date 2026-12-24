@@ -359,6 +359,101 @@ public class McpServerPromptTests
         Assert.Equal("hello again", Assert.IsType<TextContentBlock>(actual.Messages[1].Content).Text);
     }
 
+    [Theory]
+    [InlineData("\"true\"", "formal=True")]
+    [InlineData("\"False\"", "formal=False")]
+    [InlineData("true", "formal=True")]
+    [InlineData("false", "formal=False")]
+    public async Task BindsBooleanArguments(string argumentJson, string expected)
+    {
+        // Prompt arguments are strings on the wire, so clients send booleans as "true" or "false".
+        McpServerPrompt prompt = McpServerPrompt.Create((bool formal) => $"formal={formal}");
+
+        var result = await GetPromptAsync(prompt, new() { ["formal"] = JsonDocument.Parse(argumentJson).RootElement });
+
+        Assert.Equal(expected, Assert.IsType<TextContentBlock>(Assert.Single(result.Messages).Content).Text);
+    }
+
+    [Theory]
+    [InlineData(null, "formal=<null>")]
+    [InlineData("null", "formal=<null>")]
+    [InlineData("\"true\"", "formal=True")]
+    public async Task BindsNullableBooleanArguments(string? argumentJson, string expected)
+    {
+        McpServerPrompt prompt = McpServerPrompt.Create((bool? formal = null) => $"formal={formal?.ToString() ?? "<null>"}");
+
+        Dictionary<string, JsonElement> arguments = argumentJson is null ? [] : new() { ["formal"] = JsonDocument.Parse(argumentJson).RootElement };
+        var result = await GetPromptAsync(prompt, arguments);
+
+        Assert.Equal(expected, Assert.IsType<TextContentBlock>(Assert.Single(result.Messages).Content).Text);
+    }
+
+    [Fact]
+    public async Task UsesDefaultValueForMissingBooleanArgument()
+    {
+        McpServerPrompt prompt = McpServerPrompt.Create((bool formal = true) => $"formal={formal}");
+
+        var result = await GetPromptAsync(prompt, []);
+
+        Assert.Equal("formal=True", Assert.IsType<TextContentBlock>(Assert.Single(result.Messages).Content).Text);
+    }
+
+    [Fact]
+    public async Task BindsBooleanArgumentByItsSchemaName()
+    {
+#pragma warning disable MEAI001 // AIParameterNameAttribute is experimental.
+        McpServerPrompt prompt = McpServerPrompt.Create(([AIParameterName("is_formal")] bool formal) => $"formal={formal}");
+#pragma warning restore MEAI001
+
+        Assert.Equal("is_formal", Assert.Single(prompt.ProtocolPrompt.Arguments!).Name);
+
+        var result = await GetPromptAsync(prompt, new() { ["is_formal"] = JsonDocument.Parse("\"true\"").RootElement });
+        Assert.Equal("formal=True", Assert.IsType<TextContentBlock>(Assert.Single(result.Messages).Content).Text);
+
+        var exception = await Assert.ThrowsAsync<McpProtocolException>(() => GetPromptAsync(prompt, []));
+        Assert.Contains("'is_formal'", exception.Message);
+    }
+
+    [Fact]
+    public async Task UsesDefaultValueAttributeForMissingBooleanArgument()
+    {
+        McpServerPrompt prompt = McpServerPrompt.Create(([DefaultValue(true)] bool formal) => $"formal={formal}");
+
+        Assert.False(Assert.Single(prompt.ProtocolPrompt.Arguments!).Required);
+
+        var result = await GetPromptAsync(prompt, []);
+        Assert.Equal("formal=True", Assert.IsType<TextContentBlock>(Assert.Single(result.Messages).Content).Text);
+    }
+
+    [Theory]
+    [InlineData("\"yes\"")]
+    [InlineData("1")]
+    [InlineData("null")]
+    public async Task ThrowsForInvalidBooleanArgument(string argumentJson)
+    {
+        McpServerPrompt prompt = McpServerPrompt.Create((bool formal) => $"formal={formal}");
+
+        var exception = await Assert.ThrowsAsync<McpProtocolException>(
+            () => GetPromptAsync(prompt, new() { ["formal"] = JsonDocument.Parse(argumentJson).RootElement }));
+        Assert.Equal(McpErrorCode.InvalidParams, exception.ErrorCode);
+        Assert.Contains("formal", exception.Message);
+    }
+
+    [Fact]
+    public async Task ThrowsForMissingRequiredBooleanArgument()
+    {
+        McpServerPrompt prompt = McpServerPrompt.Create((bool formal) => $"formal={formal}");
+
+        var exception = await Assert.ThrowsAsync<McpProtocolException>(() => GetPromptAsync(prompt, []));
+        Assert.Equal(McpErrorCode.InvalidParams, exception.ErrorCode);
+        Assert.Contains("formal", exception.Message);
+    }
+
+    private static async Task<GetPromptResult> GetPromptAsync(McpServerPrompt prompt, Dictionary<string, JsonElement> arguments) =>
+        await prompt.GetAsync(
+            new RequestContext<GetPromptRequestParams>(new Mock<McpServer>().Object, CreateTestJsonRpcRequest(), new() { Name = "", Arguments = arguments }),
+            TestContext.Current.CancellationToken);
+
     [Fact]
     public async Task ThrowsForNullReturn()
     {
