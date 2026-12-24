@@ -142,6 +142,42 @@ public static class JsonRpcMessageConverterTests
     }
 
     [Fact]
+    public static void Deserialize_JsonRpcMessage_IgnoresUnknownProperties_WhenReaderIsNotFinalBlock()
+    {
+        // Arrange - the whole message is available, but the reader is not marked as the final block,
+        // which is what the converter sees when System.Text.Json reads from a PipeReader that has not completed yet.
+        Utf8JsonReader reader = new("""{"jsonrpc":"2.0","id":1,"method":"test","trace":{"a":["b"]},"params":{},"extra":"ignored"}"""u8, isFinalBlock: false, state: default);
+        Assert.True(reader.Read());
+
+        // Act
+        var message = new JsonRpcMessage.Converter().Read(ref reader, typeof(JsonRpcMessage), McpJsonUtilities.DefaultOptions);
+
+        // Assert
+        var request = Assert.IsType<JsonRpcRequest>(message);
+        Assert.Equal("test", request.Method);
+        Assert.Equal(new RequestId(1), request.Id);
+    }
+
+#if NET10_0_OR_GREATER
+    [Fact]
+    public static async Task DeserializeAsync_JsonRpcMessage_FromStreamBackedPipeReader_IgnoresUnknownProperties()
+    {
+        // Arrange - a Stream-backed PipeReader reports completion only after a zero-byte read, so the reader passed to
+        // the converter is not the final block (as with HttpRequest.BodyReader on .NET 10 for buffered or chunked bodies).
+        byte[] json = """{"jsonrpc":"2.0","id":1,"method":"initialize","trace":{"a":"b"},"params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}"""u8.ToArray();
+        var pipeReader = System.IO.Pipelines.PipeReader.Create(new MemoryStream(json));
+
+        // Act
+        var message = await JsonSerializer.DeserializeAsync<JsonRpcMessage>(pipeReader, McpJsonUtilities.DefaultOptions, TestContext.Current.CancellationToken);
+
+        // Assert
+        var request = Assert.IsType<JsonRpcRequest>(message);
+        Assert.Equal("initialize", request.Method);
+        Assert.Equal(new RequestId(1), request.Id);
+    }
+#endif
+
+    [Fact]
     public static void Deserialize_InvalidJsonRpcVersion_ThrowsException()
     {
         // Arrange
