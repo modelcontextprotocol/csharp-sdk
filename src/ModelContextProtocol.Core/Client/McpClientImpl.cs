@@ -23,6 +23,8 @@ internal sealed partial class McpClientImpl : McpClient
     private readonly string _endpointName;
     private readonly McpClientOptions _options;
     private readonly McpSessionHandler _sessionHandler;
+    private readonly McpClientSendRequestHandler _sendRequestPipeline;
+    private readonly bool _hasRequestFilters;
     private readonly SemaphoreSlim _disposeLock = new(1, 1);
     private readonly ConcurrentDictionary<string, Tool> _toolCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _registeredToolNames = new(StringComparer.Ordinal);
@@ -66,6 +68,20 @@ internal sealed partial class McpClientImpl : McpClient
             incomingMessageFilter: null,
             outgoingMessageFilter: null,
             _logger);
+
+#pragma warning disable MCPEXP002
+        McpClientSendRequestHandler sendRequest = (_, request, cancellationToken) =>
+            new ValueTask<JsonRpcResponse>(_sessionHandler.SendRequestAsync(request, cancellationToken));
+        for (int i = options.RequestFilters.Count - 1; i >= 0; i--)
+        {
+            var filter = options.RequestFilters[i] ??
+                throw new ArgumentException($"{nameof(McpClientOptions.RequestFilters)}[{i}] is null.", "clientOptions");
+            sendRequest = filter(sendRequest) ??
+                throw new InvalidOperationException($"{nameof(McpClientOptions.RequestFilters)}[{i}] returned a null handler.");
+        }
+        _sendRequestPipeline = sendRequest;
+        _hasRequestFilters = options.RequestFilters.Count > 0;
+#pragma warning restore MCPEXP002
 
         ToolDiscovered = tool => _toolCache[tool.Name] = tool;
         ToolRejected = (tool, reason) => LogToolRejected(tool.Name, reason);
@@ -701,13 +717,21 @@ internal sealed partial class McpClientImpl : McpClient
             }
         }
 
+        // Every round of a multi round-trip request carries the context of the client's own request. Create it before
+        // the first round, so that state a filter keeps in it survives even when an outer filter passes a replacement
+        // request (which shares this context) to the filter that stores the state.
+        if (_hasRequestFilters)
+        {
+            request.Context ??= new();
+        }
+
         const int maxRetries = 10;
 
         InjectRequestMetaIfNeeded(request);
 
         for (int attempt = 0; attempt <= maxRetries; attempt++)
         {
-            JsonRpcResponse response = await _sessionHandler.SendRequestAsync(request, cancellationToken).ConfigureAwait(false);
+            JsonRpcResponse response = await _sendRequestPipeline(this, request, cancellationToken).ConfigureAwait(false);
 
             // Check if the result is an InputRequiredResult by looking at result_type.
             if (response.Result is JsonObject resultObj &&

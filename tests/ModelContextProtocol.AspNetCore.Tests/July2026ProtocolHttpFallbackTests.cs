@@ -315,6 +315,88 @@ public class July2026ProtocolHttpFallbackTests(ITestOutputHelper outputHelper) :
     }
 
     /// <summary>
+    /// A <c>400</c> whose body is a <c>text/event-stream</c> carrying <c>-32022</c> (as this SDK's server answers
+    /// SEP-2575 errors) is read as the typed error, so the client retries <c>server/discover</c> with a version from
+    /// <c>data.supported[]</c> instead of treating the bare <c>400</c> as an initialize-handshake server.
+    /// </summary>
+    [Fact]
+    public async Task Client_OnUnsupportedProtocolVersionAsEventStream_RetriesDiscoverWithSupportedVersion()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int discoverCount = 0;
+        bool initializeReceived = false;
+
+        await StartServerAsync(async context =>
+        {
+            var message = await JsonSerializer.DeserializeAsync(
+                context.Request.Body,
+                GetJsonTypeInfo<JsonRpcMessage>(),
+                ct);
+
+            if (message is JsonRpcRequest { Method: RequestMethods.Initialize })
+            {
+                initializeReceived = true;
+            }
+
+            if (message is not JsonRpcRequest { Method: RequestMethods.ServerDiscover } request)
+            {
+                context.Response.StatusCode = StatusCodes.Status202Accepted;
+                return;
+            }
+
+            if (Interlocked.Increment(ref discoverCount) == 1)
+            {
+                var rpcError = new JsonRpcError
+                {
+                    Id = request.Id,
+                    Error = new JsonRpcErrorDetail
+                    {
+                        Code = (int)McpErrorCode.UnsupportedProtocolVersion,
+                        Message = "Unsupported protocol version",
+                        Data = JsonSerializer.SerializeToNode(new UnsupportedProtocolVersionErrorData
+                        {
+                            Supported = [McpProtocolVersions.July2026ProtocolVersion],
+                            Requested = "2099-01-01",
+                        }, GetJsonTypeInfo<UnsupportedProtocolVersionErrorData>()),
+                    },
+                };
+
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                context.Response.ContentType = "text/event-stream";
+                await context.Response.WriteAsync($"id: 0\ndata: \n\nevent: message\ndata: {JsonSerializer.Serialize(rpcError, GetJsonTypeInfo<JsonRpcMessage>())}\n\n", ct);
+                return;
+            }
+
+            var response = new JsonRpcResponse
+            {
+                Id = request.Id,
+                Result = JsonSerializer.SerializeToNode(new DiscoverResult
+                {
+                    SupportedVersions = [McpProtocolVersions.July2026ProtocolVersion],
+                    Capabilities = new ServerCapabilities { Tools = new() },
+                    TimeToLive = TimeSpan.Zero,
+                    CacheScope = CacheScope.Private,
+                }, McpJsonUtilities.DefaultOptions),
+            };
+
+            context.Response.ContentType = "application/json";
+            await JsonSerializer.SerializeAsync(context.Response.Body, response, GetJsonTypeInfo<JsonRpcMessage>(), ct);
+        });
+
+        await using var transport = new HttpClientTransport(new()
+        {
+            Endpoint = new("http://localhost:5000/mcp"),
+        }, HttpClient, LoggerFactory);
+
+        await using var client = await TestMcpClient.CreateAsync(transport,
+            loggerFactory: LoggerFactory, cancellationToken: ct);
+
+        Assert.Equal(McpProtocolVersions.July2026ProtocolVersion, client.NegotiatedProtocolVersion);
+        Assert.Equal(2, discoverCount);
+        Assert.False(initializeReceived);
+    }
+
+    /// <summary>
     /// A 400 with a JSON-RPC <c>-32020 HeaderMismatch</c> envelope must be surfaced to the
     /// caller (no initialize fallback). Falling back wouldn't fix a malformed envelope.
     /// </summary>

@@ -149,6 +149,40 @@ public class McpClientCreationTests(ITestOutputHelper testOutputHelper) : Logged
             log.Message.Contains("client initialization error"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedOptions_DisposeTheConnectedTransport(bool resumeSession)
+    {
+        var transport = new DisposeTrackingTransport();
+        var options = new McpClientOptions();
+#pragma warning disable MCPEXP002
+        options.RequestFilters.Add(null!);
+#pragma warning restore MCPEXP002
+
+        await Assert.ThrowsAsync<ArgumentException>(() => resumeSession
+            ? McpClient.ResumeSessionAsync(
+                transport,
+                new ResumeClientSessionOptions { ServerCapabilities = new(), ServerInfo = new() { Name = "server", Version = "1.0" } },
+                options,
+                LoggerFactory,
+                TestContext.Current.CancellationToken)
+            : McpClient.CreateAsync(transport, options, LoggerFactory, TestContext.Current.CancellationToken));
+
+        Assert.True(transport.Disposed);
+    }
+
+    private sealed class DisposeTrackingTransport : NopTransport
+    {
+        public bool Disposed { get; private set; }
+
+        public override ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return base.DisposeAsync();
+        }
+    }
+
     private class NopTransport : ITransport, IClientTransport
     {
         private readonly Channel<JsonRpcMessage> _channel = Channel.CreateUnbounded<JsonRpcMessage>();
@@ -160,7 +194,7 @@ public class McpClientCreationTests(ITestOutputHelper testOutputHelper) : Logged
 
         public Task<ITransport> ConnectAsync(CancellationToken cancellationToken = default) => Task.FromResult<ITransport>(this);
 
-        public ValueTask DisposeAsync()
+        public virtual ValueTask DisposeAsync()
         {
             _channel.Writer.TryComplete();
             return default;

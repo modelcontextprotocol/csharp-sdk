@@ -11,6 +11,12 @@ internal static class HttpResponseMessageExtensions
     private const int MaxResponseBodyLength = 1024;
 
     /// <summary>
+    /// How long to read the body of a non-success response before giving up on it. Requests are sent with
+    /// <see cref="HttpCompletionOption.ResponseHeadersRead"/>, so <see cref="HttpClient.Timeout"/> does not cover the body.
+    /// </summary>
+    internal static readonly TimeSpan ErrorBodyReadTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// Throws an <see cref="HttpRequestException"/> if the <see cref="HttpResponseMessage.IsSuccessStatusCode"/> property is <see langword="false"/>.
     /// Unlike <see cref="HttpResponseMessage.EnsureSuccessStatusCode"/>, this method includes the response body in the exception message
     /// to help diagnose issues when the server returns error details in the response body.
@@ -40,7 +46,7 @@ internal static class HttpResponseMessageExtensions
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            cts.CancelAfter(ErrorBodyReadTimeout);
             responseBody = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
 
             if (responseBody.Length > MaxResponseBodyLength)
