@@ -155,6 +155,24 @@ public static class TaskSerializationTests
         }
     }
 
+    public static IEnumerable<object[]> OutOfRangeOrFractionalTtls() =>
+    [
+        ["9999999999999999", TimeSpan.MaxValue],
+        ["-9999999999999999", TimeSpan.MinValue],
+        ["1.5", TimeSpan.FromTicks((long)(1.5 * TimeSpan.TicksPerMillisecond))],
+    ];
+
+    [Theory]
+    [MemberData(nameof(OutOfRangeOrFractionalTtls))]
+    public static void GetTaskResult_DeserializesOutOfRangeOrFractionalTtl_LikeTheTtlConverter(string ttlMs, TimeSpan expected)
+    {
+        string json = $$"""{"taskId":"t","status":"working","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:00Z","ttlMs":{{ttlMs}}}""";
+
+        var result = JsonSerializer.Deserialize<GetTaskResult>(json, McpTasksJsonContext.Default.Options);
+
+        Assert.Equal(expected, Assert.IsType<WorkingTaskResult>(result).TimeToLive);
+    }
+
     [Fact]
     public static void GetTaskResult_Working_RoundTrip()
     {
@@ -425,6 +443,17 @@ public static class TaskSerializationTests
             Assert.Equal(original.TimeToLive, deserialized.TimeToLive);
             Assert.Equal(original.TimeToLive, JsonSerializer.Deserialize<WorkingTaskNotificationParams>(json, options)!.TimeToLive);
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(OutOfRangeOrFractionalTtls))]
+    public static void TaskStatusNotificationParams_DeserializesOutOfRangeOrFractionalTtl_LikeTheTtlConverter(string ttlMs, TimeSpan expected)
+    {
+        string json = $$"""{"taskId":"t","status":"working","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:00Z","ttlMs":{{ttlMs}}}""";
+
+        var notification = JsonSerializer.Deserialize<TaskStatusNotificationParams>(json, McpTasksJsonContext.Default.Options);
+
+        Assert.Equal(expected, Assert.IsType<WorkingTaskNotificationParams>(notification).TimeToLive);
     }
 
     [Fact]
