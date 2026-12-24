@@ -986,7 +986,9 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
 
         if (activity is { IsAllDataRequested: true })
         {
-            activity.SetStatus(ActivityStatusCode.Error, e.Message);
+            // An McpException's message is sent as the JSON-RPC error message, so it matches what the peer sees.
+            // Other exception messages may contain sensitive data and are not copied into the status description.
+            activity.SetStatus(ActivityStatusCode.Error, (e as McpException)?.Message);
         }
     }
 
@@ -998,13 +1000,9 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         {
             if (activity is { IsAllDataRequested: true })
             {
-                string? content = null;
-                if (jsonObject.TryGetPropertyValue("content", out var prop) && prop != null)
-                {
-                    content = prop.ToJsonString();
-                }
-
-                activity.SetStatus(ActivityStatusCode.Error, content);
+                // Don't copy the result content into the status description: it may contain sensitive data,
+                // and error.type already marks the failure.
+                activity.SetStatus(ActivityStatusCode.Error);
             }
 
             tags.Add("error.type", method == RequestMethods.ToolsCall ? "tool_error" : "_OTHER");
