@@ -86,6 +86,6 @@
 
   <!-- Sample-only dependencies (also used by the test that covers the SkillsClient sample's reader) -->
   <ItemGroup>
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>
