@@ -328,22 +328,12 @@ internal sealed partial class StreamableHttpClientSessionTransport : TransportBa
 
     private async Task ReceiveUnsolicitedMessagesAsync()
     {
-        var state = new SseStreamState();
-
-        // Continuously receive unsolicited messages until canceled or disconnected
-        while (!_connectionCts.Token.IsCancellationRequested && IsConnected)
-        {
-            await SendGetSseRequestWithRetriesAsync(
-                relatedRpcRequest: null,
-                state,
-                _connectionCts.Token).ConfigureAwait(false);
-
-            // If we exhausted retries without receiving any events, stop trying
-            if (state.LastEventId is null)
-            {
-                return;
-            }
-        }
+        // This keeps receiving unsolicited messages, reconnecting as needed, until the connection is canceled,
+        // the server doesn't offer the stream, or MaxReconnectionAttempts consecutive reconnections fail.
+        await SendGetSseRequestWithRetriesAsync(
+            relatedRpcRequest: null,
+            new SseStreamState(),
+            _connectionCts.Token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -376,6 +366,10 @@ internal sealed partial class StreamableHttpClientSessionTransport : TransportBa
                 if (state.StreamEndedTimestamp != 0)
                 {
                     delay -= ElapsedSince(state.StreamEndedTimestamp);
+
+                    // Only the first attempt after a stream ends gets this discount. If that attempt
+                    // fails, the next one waits for the whole interval.
+                    state.StreamEndedTimestamp = 0;
                 }
 
                 if (delay > TimeSpan.Zero)
@@ -416,6 +410,15 @@ internal sealed partial class StreamableHttpClientSessionTransport : TransportBa
                     if (response.StatusCode == HttpStatusCode.NotFound && SessionId is not null)
                     {
                         SetSessionExpired();
+                        return null;
+                    }
+
+                    if (relatedRpcRequest is null && state.LastEventId is not null)
+                    {
+                        // The server offers the unsolicited message stream but refused to resume it.
+                        // No caller is waiting for a result, so allow for a temporary refusal.
+                        attempt++;
+                        continue;
                     }
 
                     // If the server could be reached but returned a non-success status code,
@@ -423,6 +426,7 @@ internal sealed partial class StreamableHttpClientSessionTransport : TransportBa
                     return null;
                 }
 
+                var previousEventId = state.LastEventId;
                 using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                 var sseResponse = await ProcessSseResponseAsync(responseStream, relatedRpcRequest, state, cancellationToken).ConfigureAwait(false);
 
@@ -433,9 +437,10 @@ internal sealed partial class StreamableHttpClientSessionTransport : TransportBa
 
                 // If we reach here, then the stream closed without the response.
 
-                if (sseResponse.IsNetworkError || state.LastEventId is null)
+                if (state.LastEventId is null || (sseResponse.IsNetworkError && state.LastEventId == previousEventId))
                 {
                     // No event ID means server may not support resumability; don't retry indefinitely.
+                    // A network error only counts as a failed attempt if the stream delivered no new event ID.
                     attempt++;
                 }
                 else
