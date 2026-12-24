@@ -323,6 +323,28 @@ When using a custom route, Streamable HTTP clients should connect directly to th
 
 For containerized deployments of ASP.NET Core servers, see [Docker deployment](../deployment/docker.md).
 
+### Server Card discovery (experimental)
+
+[SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127) Server Cards advertise how to reach a remote MCP server. They do not list tools, prompts, or resources and are not enabled by `MapMcp`.
+
+To publish a card with ASP.NET Core, pass a Server Card JSON document to `app.MapMcpServerCard("/mcp/server-card", card.RootElement)` alongside `app.MapMcp("/mcp")`. Publish an AI Catalog at the domain root with `app.MapMcpAiCatalog(catalog.RootElement)`. Each MCP catalog entry must have the type `application/mcp-server-card+json` and exactly one of an absolute `url` for a hosted card or inline `data`. The endpoints publish public metadata, support CORS and conditional GETs, and should be served over HTTPS in production. Do not include credentials or internal endpoints.
+
+Clients can fetch and validate a known card with `McpServerCardDiscovery.FetchServerCardAsync`, or pass an HTTPS origin to `FetchCatalogAsync` to find its `/.well-known/ai-catalog.json`. Pass the catalog to `DiscoverServerCardsAsync` to read inline cards and fetch referenced cards. Check each result's `Error` for a failed fetch. HTTP is allowed only on loopback for local development.
+
+```csharp
+using ModelContextProtocol.Client;
+
+var discovery = new McpServerCardDiscovery();
+var result = await discovery.FetchServerCardAsync(
+    new Uri("https://example.com/mcp/server-card"), cancellationToken: cancellationToken);
+```
+
+Treat cards as advisory. To use a remote's `extensionsInfo`, pass the remote, its URL after variable substitution, and the trusted origin returned for that card to `GetTrustedExtensionsInfo`. This returns no metadata for inline cards, loopback HTTP, or a different HTTPS origin. The default HTTP client sends no cookies and rejects redirects. If you inject an `HttpClient`, the result is advisory-only unless you explicitly opt into trust with `redirectsDisabled: true` and configure the entire handler pipeline not to follow redirects. Use a dedicated client without credentials for public discovery.
+
+The SDK does not keep a cache. Honor the returned `CacheControl`, pass the returned `EntityTag` when revalidating the same URL, and keep the cached card and its original trust information when a conditional response has no document. Always verify card claims against the live MCP connection. For example, compare the card's `name` and `version` with `McpClient.ServerInfo.Name` and `McpClient.ServerInfo.Version` after connecting.
+
+These APIs require opting into the `MCPEXP001` experimental diagnostic.
+
 ### SSE transport (legacy)
 
 The [SSE (Server-Sent Events)] transport is a legacy mechanism that uses unidirectional server-to-client streaming with a separate HTTP endpoint for client-to-server messages. New implementations should prefer Streamable HTTP.
