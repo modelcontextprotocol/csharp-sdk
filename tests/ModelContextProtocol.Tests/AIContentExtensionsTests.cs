@@ -200,6 +200,18 @@ public class AIContentExtensionsTests
         Assert.Equal("Weather in Paris: sunny", text.Text);
     }
 
+    [Fact]
+    public void ToContentBlock_ErrorContentWithCodeOrDetails_KeepsThem()
+    {
+        ErrorContent error = new("The disk is full.") { ErrorCode = "ENOSPC", Details = "/dev/sda1" };
+
+        var text = Assert.IsType<TextContentBlock>(error.ToContentBlock());
+
+        Assert.Contains("The disk is full.", text.Text);
+        Assert.Contains("ENOSPC", text.Text);
+        Assert.Contains("/dev/sda1", text.Text);
+    }
+
     // Tests for anonymous types in AdditionalProperties (sampling pipeline regression fix)
     // These tests require reflection-based serialization and will be skipped when reflection is disabled.
 
