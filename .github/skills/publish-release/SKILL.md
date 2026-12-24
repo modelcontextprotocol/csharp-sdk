@@ -25,7 +25,10 @@ merge commit for the release PR will not exist locally until you fetch.
 1. Identify the remote pointing at `modelcontextprotocol/csharp-sdk` (`git remote -v`) — do not
    assume it is `origin`.
 2. `git fetch {upstream} --prune --prune-tags --tags`
-3. Confirm the merged release PR's merge commit resolves locally.
+3. Confirm the merged release PR's merge commit resolves locally. For a promotion PR, confirm it has
+   two parents. If it was squashed, report it and propose a content-free
+   `git merge -s ours {main-cutoff}` PR into `release/{MAJOR}.x`, merged with a merge commit before
+   the next promotion. This does not block publishing.
 
 Report anything the fetch changed before continuing.
 
@@ -233,7 +236,7 @@ unsaved draft looks identical to a published release from the browser.
 - **PR not found**: if the prepare-release PR cannot be identified, offer to proceed manually by specifying a version and target commit
 - **Draft already exists**: if a draft release with the same tag already exists, offer to update it
 - **PR spans categories**: categorize by primary intent
-- **Copilot timeline missing**: fall back to `Co-authored-by` trailers to determine whether `@Copilot` should be a co-author; if still unclear, use `@Copilot` as primary author
+- **Agent timeline missing**: credit the person who drove the work, from human commit authors or trailers; if unclear, ask. Never credit the agent
 - **No breaking changes**: omit the Breaking Changes section entirely
 - **Versioning link carried over from the prepare-release draft**: the draft may contain an unslugged or wrong-MAJOR versioning link. Correct it to the `v{MAJOR}` slug of the version being released before the draft release is created.
 - **Versioning link for a brand-new MAJOR**: the `/v{MAJOR}/versioning.html` path is created by the Publish Docs workflow when the release is published. It is expected to 404 until then; use the slugged form regardless.
@@ -259,19 +262,19 @@ Refer to the [C# SDK Versioning](https://csharp.sdk.modelcontextprotocol.io/v{MA
 
 ## What's Changed
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ## Documentation Updates
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ## Test Improvements
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ## Repository Infrastructure Updates
 
-* Description #PR by @author (co-authored by @user1 @Copilot)
+* Description #PR by @author (co-authored by @user1 @user2)
 
 ## Acknowledgements
 
