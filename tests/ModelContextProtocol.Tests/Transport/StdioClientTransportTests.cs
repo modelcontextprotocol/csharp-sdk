@@ -2,16 +2,19 @@
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Tests.Utils;
+using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ModelContextProtocol.Tests.Transport;
 
 public class StdioClientTransportTests(ITestOutputHelper testOutputHelper) : LoggedTest(testOutputHelper)
 {
     public static bool IsStdErrCallbackSupported => !PlatformDetection.IsMonoRuntime;
+    public static bool IsUnixWithStdErrCallbackSupported => !PlatformDetection.IsWindows && IsStdErrCallbackSupported;
 
     [Fact]
     public async Task DisposeAsync_ClosesServerStandardInputForGracefulExit()
@@ -162,6 +165,257 @@ public class StdioClientTransportTests(ITestOutputHelper testOutputHelper) : Log
 
         // Should throw IOException for the failed server, not crash the host process.
         await Assert.ThrowsAnyAsync<IOException>(() => McpClient.CreateAsync(transport, loggerFactory: LoggerFactory, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory(Skip = "Platform not supported by this test.", SkipUnless = nameof(IsStdErrCallbackSupported))]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendMessageAsync_FailsWhileServerRuns_ThrowsPromptly(bool infiniteShutdownTimeout)
+    {
+        // The server reads its stdin until it closes, so it is still running when the send fails. The send fails
+        // while serializing (NaN is not valid JSON), not because the server exited, so it must not wait for an
+        // exit, however long the shutdown timeout.
+        StdioClientTransport transport = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ?
+            new(new() { Command = "cmd", Arguments = ["/c", "set /p line="], ShutdownTimeout = ShutdownTimeout() }, LoggerFactory) :
+            new(new() { Command = "sh", Arguments = ["-c", "read line"], ShutdownTimeout = ShutdownTimeout() }, LoggerFactory);
+
+        await using ITransport session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+
+        var exception = await Assert.ThrowsAnyAsync<IOException>(() => session.SendMessageAsync(
+            new JsonRpcNotification { Method = NotificationMethods.InitializedNotification, Params = JsonValue.Create(double.NaN) },
+            TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal("Failed to send message.", exception.Message);
+
+        TimeSpan ShutdownTimeout() => infiniteShutdownTimeout ? Timeout.InfiniteTimeSpan : TestConstants.DefaultTimeout;
+    }
+
+    [Fact(Skip = "Platform not supported by this test.", SkipUnless = nameof(IsStdErrCallbackSupported))]
+    public async Task SendMessageAsync_AfterDispose_FailsWithoutReportingAnExit()
+    {
+        // The server exits with code 3 once its stdin closes. Disposing closes stdin, so that exit is the client's
+        // shutdown, not a failure to report: a send that starts afterwards fails because the input is closed.
+        string id = Guid.NewGuid().ToString("N");
+        var stdErrReceived = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action<string> stdErrCallback = line =>
+        {
+            if (line.Contains(id))
+            {
+                stdErrReceived.TrySetResult(true);
+            }
+        };
+
+        StdioClientTransport transport = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ?
+            new(new() { Command = "cmd", Arguments = ["/c", $"echo {id} >&2 & set /p line= & exit /b 3"], ShutdownTimeout = TestConstants.DefaultTimeout, StandardErrorLines = stdErrCallback }, LoggerFactory) :
+            new(new() { Command = "sh", Arguments = ["-c", $"echo {id} >&2; read line; exit 3"], ShutdownTimeout = TestConstants.DefaultTimeout, StandardErrorLines = stdErrCallback }, LoggerFactory);
+
+        ITransport session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+        await stdErrReceived.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+        await session.DisposeAsync();
+
+        var exception = await Assert.ThrowsAnyAsync<IOException>(() => session.SendMessageAsync(
+            new JsonRpcNotification { Method = NotificationMethods.InitializedNotification },
+            TestContext.Current.CancellationToken));
+        Assert.Equal("Failed to send message.", exception.Message);
+        Assert.Equal("The server's input has been closed.", exception.InnerException?.Message);
+    }
+
+    [Theory(Skip = "Platform not supported by this test.", SkipUnless = nameof(IsUnixWithStdErrCallbackSupported))]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendMessageAsync_ServerExitedButItsChildHoldsOutput_ThrowsWithExitDetails(bool disposeFirst)
+    {
+        // The server exits with code 3, but a child it started in the background keeps its stdout and stderr open,
+        // so the transport never reads the end of the server's output. A send after the exit must still report it,
+        // both before anything disposes the transport and after the client has disposed it. The child reports in
+        // itself, once it no longer holds the server's stdin: while it does, a send still succeeds.
+        string id = Guid.NewGuid().ToString("N");
+        int serverId = 0;
+        int childId = 0;
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        StdioClientTransport transport = new(new()
+        {
+            Command = "sh",
+            Arguments = ["-c", $"echo {id} >&2; SERVER=$$ sh -c 'echo started $SERVER $$ >&2; exec sleep 60' </dev/null & exit 3"],
+            ShutdownTimeout = TimeSpan.FromMilliseconds(500),
+            StandardErrorLines = line =>
+            {
+                string[] parts = line.Split(' ');
+                if (parts.Length == 3 && parts[0] == "started" && int.TryParse(parts[1], out int server) && int.TryParse(parts[2], out int child))
+                {
+                    serverId = server;
+                    childId = child;
+                    started.TrySetResult(true);
+                }
+            },
+        }, LoggerFactory);
+
+        try
+        {
+            await using ITransport session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+            await started.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+
+            // Wait until the server has exited and been reaped, so the send cannot reach a server still running.
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
+            {
+                timeout.CancelAfter(TestConstants.DefaultTimeout);
+                while (IsRunning(serverId))
+                {
+                    await Task.Delay(10, timeout.Token);
+                }
+            }
+
+            if (disposeFirst)
+            {
+                await session.DisposeAsync();
+            }
+
+            var exception = await Assert.ThrowsAnyAsync<IOException>(() => session.SendMessageAsync(
+                new JsonRpcNotification { Method = NotificationMethods.InitializedNotification },
+                TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            Assert.StartsWith("MCP server process exited unexpectedly (exit code: 3)", exception.Message);
+            Assert.Contains(id, exception.Message);
+        }
+        finally
+        {
+            KillIfRunning(childId);
+        }
+
+        static bool IsRunning(int processId)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(processId);
+                return !process.HasExited;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+    }
+
+    [Fact(Skip = "Platform not supported by this test.", SkipUnless = nameof(IsUnixWithStdErrCallbackSupported))]
+    public async Task SendMessageAsync_BlockedOnPipeAnotherProcessHolds_FailsWhenServerExits()
+    {
+        // An orphaned child keeps the server's stdin open and reads nothing, so a large send blocks on the full pipe.
+        // The server then exits by itself. The shutdown that follows must cancel the blocked send rather than wait
+        // the long shutdown timeout for it, and both that send and a later one must report the exit. The server
+        // hands its stdin over as fd 3 because dash, /bin/sh on Debian and Ubuntu, gives a background job
+        // /dev/null for stdin even when the job redirects it from fd 0.
+        int orphanId = 0;
+        var orphanStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        StdioClientTransport transport = new(new()
+        {
+            Command = "sh",
+            Arguments = ["-c", "exec 3<&0; (sh -c 'echo orphan $$ >&2; exec sleep 60 >/dev/null 2>&1' <&3 3<&- &); sleep 1; exit 3"],
+            ShutdownTimeout = TimeSpan.FromSeconds(30),
+            StandardErrorLines = line =>
+            {
+                if (line.StartsWith("orphan ", StringComparison.Ordinal) && int.TryParse(line.Substring("orphan ".Length), out int id))
+                {
+                    orphanId = id;
+                    orphanStarted.TrySetResult(true);
+                }
+            },
+        }, LoggerFactory);
+
+        try
+        {
+            await using ITransport session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+            await orphanStarted.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+
+            Task blockedSend = session.SendMessageAsync(
+                new JsonRpcNotification { Method = NotificationMethods.InitializedNotification, Params = JsonValue.Create(new string('x', 4 * 1024 * 1024)) },
+                TestContext.Current.CancellationToken);
+            Assert.False(blockedSend.IsCompleted);
+
+            var exception = await Assert.ThrowsAnyAsync<IOException>(() => blockedSend.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            Assert.Contains("(exit code: 3)", exception.Message);
+            Assert.Equal("Failed to send message.", exception.InnerException?.Message);
+
+            exception = await Assert.ThrowsAnyAsync<IOException>(() => session.SendMessageAsync(
+                new JsonRpcNotification { Method = NotificationMethods.InitializedNotification },
+                TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            Assert.Contains("(exit code: 3)", exception.Message);
+            Assert.Equal("The server's input has been closed.", exception.InnerException?.InnerException?.Message);
+        }
+        finally
+        {
+            KillIfRunning(orphanId);
+        }
+    }
+
+    private static void KillIfRunning(int processId)
+    {
+        if (processId != 0)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(processId);
+                process.Kill();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [Fact(Skip = "Platform not supported by this test.", SkipUnless = nameof(IsUnixWithStdErrCallbackSupported))]
+    public async Task ConnectSendAndDispose_ServerExitsImmediately_CompletesWithExitDetails()
+    {
+        // A server that exits at once makes the transport close the server's stdin while the first send
+        // may still be writing to it. On Unix, closing the pipe at that moment could hang the send forever,
+        // and a send that failed before the exit was observed reported a bare "Failed to send message.".
+        // Both races are narrow, so run many short sessions in parallel. A slow machine stops starting sessions
+        // after a while and runs fewer of them, so only a session that hangs exceeds the timeout. Thousands of
+        // sessions would flood the test output, so this test does not log.
+        const int WorkerCount = 16;
+        const int SessionsPerWorker = 200;
+        TimeSpan startSessionsFor = TimeSpan.FromSeconds(20);
+        string id = Guid.NewGuid().ToString("N");
+
+        StdioClientTransport transport = new(new()
+        {
+            Command = "sh",
+            Arguments = ["-c", $"echo {id} >&2; exit 3"],
+            ShutdownTimeout = TestConstants.DefaultTimeout,
+        });
+
+        int sendFailuresWithoutExitDetails = 0;
+        var stopwatch = Stopwatch.StartNew();
+        Task[] workers = Enumerable.Range(0, WorkerCount).Select(_ => Task.Run(async () =>
+        {
+            for (int i = 0; i < SessionsPerWorker && stopwatch.Elapsed < startSessionsFor; i++)
+            {
+                await using ITransport session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+                try
+                {
+                    await session.SendMessageAsync(
+                        new JsonRpcNotification { Method = NotificationMethods.InitializedNotification },
+                        TestContext.Current.CancellationToken);
+                }
+                catch (IOException ex)
+                {
+                    if (!ex.Message.Contains(id))
+                    {
+                        Interlocked.Increment(ref sendFailuresWithoutExitDetails);
+                    }
+                }
+            }
+        }, TestContext.Current.CancellationToken)).ToArray();
+
+        try
+        {
+            await Task.WhenAll(workers).WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            Assert.Fail($"{workers.Count(w => !w.IsCompleted)} of {WorkerCount} workers did not complete.");
+        }
+
+        Assert.Equal(0, sendFailuresWithoutExitDetails);
     }
 
     [Theory]
