@@ -1194,6 +1194,57 @@ public class McpServerTests : LoggedTest
             });
     }
 
+    [Theory]
+    [InlineData(RequestMethods.ToolsCall, """{"name":42}""")]
+    [InlineData(RequestMethods.ResourcesRead, """{}""")]
+    public async Task Request_With_Malformed_Params_Returns_InvalidParams(string method, string paramsJson)
+    {
+        await using var transport = new TestServerTransport();
+        var options = CreateOptions(new ServerCapabilities { Tools = new(), Resources = new() });
+        bool handlerCalled = false;
+        options.Handlers.CallToolHandler = (request, ct) =>
+        {
+            handlerCalled = true;
+            return new ValueTask<CallToolResult>(new CallToolResult());
+        };
+        options.Handlers.ReadResourceHandler = (request, ct) =>
+        {
+            handlerCalled = true;
+            return new ValueTask<ReadResourceResult>(new ReadResourceResult());
+        };
+
+        await using var server = McpServer.Create(transport, options, LoggerFactory);
+
+        var runTask = server.RunAsync(TestContext.Current.CancellationToken);
+
+        var receivedMessage = new TaskCompletionSource<JsonRpcMessageWithId>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        transport.OnMessageSent = (message) =>
+        {
+            if (message is JsonRpcMessageWithId response && response.Id.ToString() == "55")
+                receivedMessage.TrySetResult(response);
+        };
+
+        await transport.SendClientMessageAsync(
+            new JsonRpcRequest
+            {
+                Method = method,
+                Id = new RequestId(55),
+                Params = JsonNode.Parse(paramsJson),
+            },
+            TestContext.Current.CancellationToken
+        );
+
+        var response = await receivedMessage.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+        var error = Assert.IsType<JsonRpcError>(response);
+        Assert.Equal((int)McpErrorCode.InvalidParams, error.Error.Code);
+        Assert.StartsWith("Invalid request parameters:", error.Error.Message);
+        Assert.False(handlerCalled);
+
+        await transport.DisposeAsync();
+        await runTask;
+    }
+
     [Fact]
     public async Task Can_Handle_Call_Tool_Requests_With_McpProtocolException()
     {
