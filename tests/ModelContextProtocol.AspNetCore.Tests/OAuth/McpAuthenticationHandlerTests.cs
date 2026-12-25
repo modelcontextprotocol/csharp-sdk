@@ -8,13 +8,18 @@ using ModelContextProtocol.AspNetCore.Authentication;
 using ModelContextProtocol.AspNetCore.Tests.Utils;
 using ModelContextProtocol.Authentication;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 
 namespace ModelContextProtocol.AspNetCore.Tests.OAuth;
 
 public class McpAuthenticationHandlerTests(ITestOutputHelper outputHelper) : KestrelInMemoryTest(outputHelper)
 {
+    private const string AcceptedToken = "accepted-token";
+    private const string RejectedToken = "rejected-token";
+
     [Fact]
     public async Task Challenge_WithRelativeResourceMetadataUri_SetsAbsoluteUrl()
     {
@@ -125,6 +130,64 @@ public class McpAuthenticationHandlerTests(ITestOutputHelper outputHelper) : Kes
     }
 
     [Fact]
+    public async Task Challenge_WithRejectedToken_SetsInvalidTokenError()
+    {
+        await using var app = await StartAuthenticationServerAsync();
+
+        var header = await GetChallengeAsync(RejectedToken);
+
+        Assert.Equal(
+            "resource_metadata=\"http://localhost:5000/.well-known/oauth-protected-resource/challenge\", error=\"invalid_token\"",
+            header.Parameter);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(AcceptedToken)]
+    public async Task Challenge_WithoutRejectedToken_OmitsError(string? token)
+    {
+        await using var app = await StartAuthenticationServerAsync();
+
+        var header = await GetChallengeAsync(token);
+
+        Assert.Equal("resource_metadata=\"http://localhost:5000/.well-known/oauth-protected-resource/challenge\"", header.Parameter);
+    }
+
+    [Fact]
+    public async Task Challenge_WhenAuthenticationFailsWithoutBearerToken_OmitsError()
+    {
+        await using var app = await StartAuthenticationServerAsync();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/challenge", UriKind.Relative));
+        request.Headers.Add(TestBearerAuthenticationHandler.FailWithoutTokenHeader, "true");
+        using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.DoesNotContain("error=", Assert.Single(response.Headers.WwwAuthenticate).Parameter);
+    }
+
+    [Fact]
+    public async Task Challenge_WithRejectedToken_UsesDefaultAuthenticateScheme_WhenForwardedSchemeIsNotRegistered()
+    {
+        // McpAuthenticationOptions.ForwardAuthenticate is "Bearer" by default, but the app's token scheme can have any name.
+        await using var app = await StartAuthenticationServerAsync(tokenScheme: "CustomJwt", defaultAuthenticateScheme: "CustomJwt");
+
+        var header = await GetChallengeAsync(RejectedToken);
+
+        Assert.Contains("error=\"invalid_token\"", header.Parameter);
+    }
+
+    [Fact]
+    public async Task Challenge_WithRejectedToken_OmitsError_WhenNoSchemeToAuthenticateWithIsConfigured()
+    {
+        await using var app = await StartAuthenticationServerAsync(tokenScheme: "CustomJwt", defaultAuthenticateScheme: null);
+
+        var header = await GetChallengeAsync(RejectedToken);
+
+        Assert.Equal("resource_metadata=\"http://localhost:5000/.well-known/oauth-protected-resource/challenge\"", header.Parameter);
+    }
+
+    [Fact]
     public async Task MetadataRequest_DefaultEndpoint_SetsResourceFromSuffix()
     {
         await using var app = await StartAuthenticationServerAsync();
@@ -156,12 +219,15 @@ public class McpAuthenticationHandlerTests(ITestOutputHelper outputHelper) : Kes
         Assert.Equal("http://localhost:5000/api/resource/tools", metadata!.Resource);
     }
 
-    private async Task<WebApplication> StartAuthenticationServerAsync(Action<McpAuthenticationOptions>? configureOptions = null, PathString? pathBase = null)
+    private async Task<WebApplication> StartAuthenticationServerAsync(
+        Action<McpAuthenticationOptions>? configureOptions = null,
+        PathString? pathBase = null,
+        string tokenScheme = "Bearer",
+        string? defaultAuthenticateScheme = McpAuthenticationDefaults.AuthenticationScheme)
     {
         var authenticationBuilder = Builder.Services.AddAuthentication(options =>
         {
-            options.DefaultScheme = McpAuthenticationDefaults.AuthenticationScheme;
-            options.DefaultAuthenticateScheme = McpAuthenticationDefaults.AuthenticationScheme;
+            options.DefaultAuthenticateScheme = defaultAuthenticateScheme;
             options.DefaultChallengeScheme = McpAuthenticationDefaults.AuthenticationScheme;
         });
 
@@ -175,7 +241,7 @@ public class McpAuthenticationHandlerTests(ITestOutputHelper outputHelper) : Kes
             configureOptions?.Invoke(options);
         });
 
-        authenticationBuilder.AddScheme<AuthenticationSchemeOptions, NoopBearerAuthenticationHandler>("Bearer", options => { });
+        authenticationBuilder.AddScheme<AuthenticationSchemeOptions, TestBearerAuthenticationHandler>(tokenScheme, options => { });
 
         Builder.Services.AddAuthorization();
 
@@ -192,12 +258,43 @@ public class McpAuthenticationHandlerTests(ITestOutputHelper outputHelper) : Kes
         return app;
     }
 
-    private sealed class NoopBearerAuthenticationHandler(
+    private async Task<AuthenticationHeaderValue> GetChallengeAsync(string? token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/challenge", UriKind.Relative));
+        if (token is not null)
+        {
+            request.Headers.Authorization = new("Bearer", token);
+        }
+
+        using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var header = Assert.Single(response.Headers.WwwAuthenticate);
+        Assert.Equal("Bearer", header.Scheme);
+        return header;
+    }
+
+    private sealed class TestBearerAuthenticationHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,
         ILoggerFactory logger,
         UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(AuthenticateResult.NoResult());
+        public const string FailWithoutTokenHeader = "X-Fail-Without-Token";
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if (Request.Headers.ContainsKey(FailWithoutTokenHeader))
+            {
+                return Task.FromResult(AuthenticateResult.Fail("Not a token failure."));
+            }
+
+            return Task.FromResult(Request.Headers.Authorization.ToString() switch
+            {
+                "" => AuthenticateResult.NoResult(),
+                $"Bearer {AcceptedToken}" => AuthenticateResult.Success(new(new(new ClaimsIdentity(Scheme.Name)), Scheme.Name)),
+                _ => AuthenticateResult.Fail("The token was rejected."),
+            });
+        }
     }
 }
