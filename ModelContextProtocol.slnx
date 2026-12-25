@@ -11,6 +11,14 @@
   </Folder>
   <Folder Name="/docs/" />
   <Folder Name="/docs/concepts/" />
+  <Folder Name="/docs/concepts/authentication-architecture/" />
+  <Folder Name="/docs/concepts/authentication-architecture/samples/" />
+  <Folder Name="/docs/concepts/authentication-architecture/samples/server/">
+    <Project Path="docs/concepts/authentication-architecture/samples/server/AuthArchitecture.csproj" />
+  </Folder>
+  <Folder Name="/docs/concepts/authentication-architecture/samples/tests/">
+    <Project Path="docs/concepts/authentication-architecture/samples/tests/AuthArchitecture.Tests.csproj" />
+  </Folder>
   <Folder Name="/docs/concepts/elicitation/" />
   <Folder Name="/docs/concepts/elicitation/samples/" />
   <Folder Name="/docs/concepts/elicitation/samples/client/">
