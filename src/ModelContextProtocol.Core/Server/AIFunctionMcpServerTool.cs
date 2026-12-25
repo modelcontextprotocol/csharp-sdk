@@ -84,9 +84,30 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             returnType.IsAssignableFrom(typeof(CallToolResult)) ? null : false;
     }
 
+    internal static HashSet<Type>? GetServiceParameterTypes(MethodInfo method, IServiceProvider? services)
+    {
+        HashSet<Type>? types = null;
+        if (services?.GetService<IServiceProviderIsService>() is { } isService)
+        {
+            foreach (ParameterInfo p in method.GetParameters())
+            {
+                if (isService.IsService(p.ParameterType))
+                {
+                    (types ??= []).Add(p.ParameterType);
+                }
+            }
+        }
+
+        return types;
+    }
+
     private static AIFunctionFactoryOptions CreateAIFunctionFactoryOptions(
-        MethodInfo method, McpServerToolCreateOptions? options) =>
-        new()
+        MethodInfo method, McpServerToolCreateOptions? options)
+    {
+        // Precompute the service-bound parameter types so the long-lived factory options don't capture options.Services.
+        HashSet<Type>? serviceParameterTypes = GetServiceParameterTypes(method, options?.Services);
+
+        return new()
         {
             Name = options?.Name ?? method.GetCustomAttribute<McpServerToolAttribute>()?.Name ?? DeriveName(method),
             Description = options?.Description,
@@ -96,8 +117,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             ConfigureParameterBinding = pi =>
             {
                 if (RequestServiceProvider<CallToolRequestParams>.IsAugmentedWith(pi.ParameterType) ||
-                    (options?.Services?.GetService<IServiceProviderIsService>() is { } ispis &&
-                     ispis.IsService(pi.ParameterType)))
+                    serviceParameterTypes?.Contains(pi.ParameterType) is true)
                 {
                     return new()
                     {
@@ -124,6 +144,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
                 return default;
             },
         };
+    }
 
     /// <summary>Creates an <see cref="McpServerTool"/> that wraps the specified <see cref="AIFunction"/>.</summary>
     public static new AIFunctionMcpServerTool Create(AIFunction function, McpServerToolCreateOptions? options) =>
