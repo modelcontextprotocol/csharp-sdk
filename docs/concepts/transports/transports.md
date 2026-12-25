@@ -145,6 +145,21 @@ var transport = new HttpClientTransport(new HttpClientTransportOptions
 });
 ```
 
+> [!TIP]
+> To try `HttpClientTransport` against a live, zero-auth public Streamable HTTP endpoint without running a local server, you can test against [Health Vietnam](https://github.com/healthvietnam/healthvietnam.com) (`https://healthvietnam.com/mcp`, 12 read-only health/clinical tools, CC BY 4.0; see also its [OpenAPI 3.1 spec](https://healthvietnam.com/openapi.json)). Set a descriptive `User-Agent` in `AdditionalHeaders` so reverse proxies allow automated requests:
+>
+> ```csharp
+> var transport = new HttpClientTransport(new HttpClientTransportOptions
+> {
+>     Endpoint = new Uri("https://healthvietnam.com/mcp"),
+>     TransportMode = HttpTransportMode.StreamableHttp,
+>     AdditionalHeaders = new Dictionary<string, string>
+>     {
+>         ["User-Agent"] = "csharp-mcp-client/1.0"
+>     }
+> });
+> ```
+
 #### OAuth PKCE metadata validation
 
 When using <xref:ModelContextProtocol.Authentication.ClientOAuthOptions> with an HTTP transport, authorization server metadata must advertise `S256` in `code_challenge_methods_supported`. A document that omits that field or advertises only other methods is skipped while the client tries alternative well-known endpoints. If none supplies valid metadata with `S256`, authentication fails before requesting an authorization code or exchanging tokens.
