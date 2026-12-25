@@ -120,6 +120,11 @@ public sealed class Program
     public string? MetadataIssuerOverride { get; set; }
 
     /// <summary>
+    /// Gets or sets a value that overrides the authorization server's metadata <c>authorization_endpoint</c>.
+    /// </summary>
+    public string? MetadataAuthorizationEndpointOverride { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the authorization server advertises RFC 9207 support.
     /// </summary>
     public bool AuthorizationResponseIssParameterSupported { get; set; }
@@ -281,7 +286,7 @@ public sealed class Program
             var metadata = new OAuthServerMetadata
             {
                 Issuer = IncludeIssuerInMetadata ? MetadataIssuerOverride ?? $"{_url}{issuerPath}" : null,
-                AuthorizationEndpoint = $"{_url}/authorize",
+                AuthorizationEndpoint = MetadataAuthorizationEndpointOverride ?? $"{_url}/authorize",
                 TokenEndpoint = $"{_url}/token",
                 JwksUri = $"{_url}/.well-known/jwks.json",
                 ResponseTypesSupported = ["code"],

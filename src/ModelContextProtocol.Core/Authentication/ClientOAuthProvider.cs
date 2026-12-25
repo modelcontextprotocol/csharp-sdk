@@ -547,6 +547,11 @@ internal sealed partial class ClientOAuthProvider : McpHttpClient
                     ThrowFailedToHandleUnauthorizedResponse($"No authorization_endpoint was provided via '{wellKnownEndpoint}'.");
                 }
 
+                if (!metadata.AuthorizationEndpoint.IsAbsoluteUri)
+                {
+                    ThrowFailedToHandleUnauthorizedResponse($"AuthorizationEndpoint must be an absolute URI. '{metadata.AuthorizationEndpoint}' does not meet this requirement.");
+                }
+
                 if (metadata.AuthorizationEndpoint.Scheme != Uri.UriSchemeHttp &&
                     metadata.AuthorizationEndpoint.Scheme != Uri.UriSchemeHttps)
                 {
