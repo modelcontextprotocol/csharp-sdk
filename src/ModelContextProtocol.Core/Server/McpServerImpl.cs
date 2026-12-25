@@ -1070,6 +1070,9 @@ internal sealed partial class McpServerImpl : McpServer
         _ => false,
     };
 
+    /// <summary>The most values a <see cref="Completion"/> may carry, per the specification.</summary>
+    private const int MaxCompletionValues = 100;
+
     private void ConfigureCompletion(McpServerOptions options)
     {
         var completeHandler = options.Handlers.CompleteHandler;
@@ -1115,16 +1118,25 @@ internal sealed partial class McpServerImpl : McpServer
 
                 if (allowedValues is not null)
                 {
+                    // Copy, since the handler may have returned a fixed-size collection such as an array.
+                    List<string> values = [.. result.Completion.Values];
                     string partialValue = request.Params!.Argument.Value;
                     foreach (var v in allowedValues)
                     {
                         if (v.StartsWith(partialValue, StringComparison.OrdinalIgnoreCase))
                         {
-                            result.Completion.Values.Add(v);
+                            values.Add(v);
                         }
                     }
 
-                    result.Completion.Total = result.Completion.Values.Count;
+                    result.Completion.Total = values.Count;
+                    if (values.Count > MaxCompletionValues)
+                    {
+                        values.RemoveRange(MaxCompletionValues, values.Count - MaxCompletionValues);
+                        result.Completion.HasMore = true;
+                    }
+
+                    result.Completion.Values = values;
                 }
 
                 return result;
