@@ -20,15 +20,30 @@ public sealed class HttpClientTransport : IClientTransport, IAsyncDisposable
     private readonly ILoggerFactory? _loggerFactory;
 
     private readonly HttpClient? _ownedHttpClient;
+    private readonly HttpClient? _ownedDeferredResponseHttpClient;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HttpClientTransport"/> class.
     /// </summary>
     /// <param name="transportOptions">The configuration options for the transport.</param>
     /// <param name="loggerFactory">The logger factory for creating loggers used for diagnostic output during transport operations.</param>
+    /// <remarks>
+    /// The transport creates its own <see cref="HttpClient"/>. Starting with protocol version <c>2026-07-28</c>, a server can hold
+    /// back the response headers until a request produces its first message, so <see cref="HttpClient.Timeout"/> is not applied to
+    /// those requests. Pass a <see cref="CancellationToken"/> to the request, or use the constructor that accepts an
+    /// <see cref="HttpClient"/>, to limit how long to wait for a server that never responds.
+    /// </remarks>
     public HttpClientTransport(HttpClientTransportOptions transportOptions, ILoggerFactory? loggerFactory = null)
-        : this(transportOptions, new HttpClient(), loggerFactory, ownsHttpClient: true)
+        : this(transportOptions, new HttpClientHandler(), loggerFactory)
     {
+    }
+
+    private HttpClientTransport(HttpClientTransportOptions transportOptions, HttpClientHandler handler, ILoggerFactory? loggerFactory)
+        : this(transportOptions, new HttpClient(handler), loggerFactory, ownsHttpClient: true)
+    {
+        // HttpClient.Timeout can't vary per request, so a second client shares the handler and its connections.
+        _ownedDeferredResponseHttpClient = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+        _mcpHttpClient.DeferredResponseHttpClient = _ownedDeferredResponseHttpClient;
     }
 
     /// <summary>
@@ -105,6 +120,7 @@ public sealed class HttpClientTransport : IClientTransport, IAsyncDisposable
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
+        _ownedDeferredResponseHttpClient?.Dispose();
         _ownedHttpClient?.Dispose();
         return default;
     }

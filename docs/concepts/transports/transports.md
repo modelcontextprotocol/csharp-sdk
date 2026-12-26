@@ -145,6 +145,17 @@ var transport = new HttpClientTransport(new HttpClientTransportOptions
 });
 ```
 
+#### Client timeouts
+
+By default, the transport creates its own `HttpClient`. Starting with protocol version `2026-07-28`, a server can hold back the response headers until a request produces its first message, so a tool that reports nothing while it runs looks the same as a server that never responds. The transport therefore doesn't apply the 100-second `HttpClient.Timeout` default to these requests. It still applies to notifications, OAuth requests, and requests that use earlier protocol versions. <xref:ModelContextProtocol.Client.McpClientOptions.InitializationTimeout> limits how long connecting can take. To limit a later request, pass a `CancellationToken`:
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+var result = await client.CallToolAsync("build_report", cancellationToken: cts.Token);
+```
+
+If you pass your own `HttpClient` to the transport, its `Timeout` limits the wait for the response headers of every request. That includes its default of 100 seconds. Increase it for tools that can run longer without sending anything.
+
 #### OAuth PKCE metadata validation
 
 When using <xref:ModelContextProtocol.Authentication.ClientOAuthOptions> with an HTTP transport, authorization server metadata must advertise `S256` in `code_challenge_methods_supported`. A document that omits that field or advertises only other methods is skipped while the client tries alternative well-known endpoints. If none supplies valid metadata with `S256`, authentication fails before requesting an authorization code or exchanging tokens.
