@@ -47,7 +47,7 @@ compatibility with the down-level implementation: a v2 Tasks client or server do
 
 ## Breaking changes
 
-The 2.0.0 SDK will be a stable release after its general availability release. The SDK follows Semantic Versioning, and breaking changes against stable releases require increments to the MAJOR version, except for narrowly scoped, explicitly approved corrective nullability changes and the removal of out-of-support target frameworks, as described below.
+The 2.0.0 SDK will be a stable release after its general availability release. The SDK follows Semantic Versioning, and breaking changes against stable releases require increments to the MAJOR version, except for narrowly scoped, explicitly approved corrective nullability changes and the removal of out-of-support target frameworks (but not dependency changes for supported ones), as described below.
 
 If feasible, the SDK will support all versions of the MCP spec. However, if breaking changes to the spec make this infeasible, preference will be given to the most recent version of the MCP spec. This would be considered a breaking change necessitating a new MAJOR version.
 
@@ -88,6 +88,13 @@ from dependencies that no longer support that framework. These changes are label
 `breaking-change`, and their releases include release-note guidance recommending a
 supported .NET version. The previous MINOR release is not serviced further, as
 described in the [supported versions policy](#supported-versions).
+
+This exception covers only removing out-of-support target frameworks.
+Runtime-aligned `Microsoft.Extensions.*` and `System.*` dependencies follow the
+.NET major version of each supported target framework. For example, the `net10.0`
+target depends on 10.x packages, even when other target frameworks depend on 11.x.
+These packages are serviced for as long as their .NET version is supported. Other
+dependencies, such as `Microsoft.Extensions.AI`, follow their own support policies.
 
 ### Specification schema changes
 

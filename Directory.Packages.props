@@ -10,8 +10,18 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.AI" Version="$(MicrosoftExtensionsVersion)" />
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="$(MicrosoftExtensionsVersion)" />
-    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="$(System11Version)" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="$(System11Version)" />
+  </ItemGroup>
+
+  <!-- Runtime-aligned product dependencies follow the .NET major version of each target framework -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="$(System10Version)" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(System10Version)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(System10Version)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="$(System11Version)" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(System11Version)" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(System11Version)" />
   </ItemGroup>
