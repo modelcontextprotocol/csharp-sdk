@@ -216,6 +216,11 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         int inFlightCount = 1;
         var allHandlersCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        // Responses are also counted separately, so that the ones already read can be delivered to the requests
+        // waiting for them before the remaining pending requests are failed.
+        int inFlightResponseCount = 1;
+        var allResponsesHandled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
         // subscriptions/listen handlers only complete when cancelled. Once the transport stops delivering messages,
         // no notifications/cancelled can arrive, so their requests are linked to this source and cancelled in the
         // finally below. Other requests are left to run to completion.
@@ -227,7 +232,12 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
             {
                 LogMessageRead(EndpointName, message.GetType().Name);
 
+                bool isResponse = message is JsonRpcResponse or JsonRpcError;
                 Interlocked.Increment(ref inFlightCount);
+                if (isResponse)
+                {
+                    Interlocked.Increment(ref inFlightResponseCount);
+                }
 
                 // Fire and forget the message handling to avoid blocking the transport.
                 if (message.Context?.ExecutionContext is null)
@@ -355,6 +365,11 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                             combinedCts!.Dispose();
                         }
 
+                        if (isResponse && Interlocked.Decrement(ref inFlightResponseCount) == 0)
+                        {
+                            allResponsesHandled.TrySetResult(true);
+                        }
+
                         if (Interlocked.Decrement(ref inFlightCount) == 0)
                         {
                             allHandlersCompleted.TrySetResult(true);
@@ -370,7 +385,14 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         }
         finally
         {
-            // Fail any pending requests, as they'll never be satisfied. Do this before waiting for in-flight
+            // A response that was read just before the input ended may still be on its way to the request
+            // that is waiting for it.
+            if (Interlocked.Decrement(ref inFlightResponseCount) != 0)
+            {
+                await allResponsesHandled.Task.ConfigureAwait(false);
+            }
+
+            // Fail any other pending requests, as they'll never be satisfied. Do this before waiting for in-flight
             // handlers, since a handler may itself be awaiting the response to a request it sent to the peer.
             // If the transport's channel was completed with a ClientTransportClosedException,
             // propagate it so callers can access the structured completion details.

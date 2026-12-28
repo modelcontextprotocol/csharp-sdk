@@ -284,17 +284,21 @@ public sealed class RawStreamConformanceTests : LoggedTest, IAsyncDisposable
         await runTask.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
     }
 
-    [Fact]
-    public async Task InputEndOfStream_WithToolAwaitingClientRequest_CompletesRunAsync()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(@"{""jsonrpc"":""2.0"",""id"":$id,""result"":{""roots"":[]}}")]
+    [InlineData(@"{""jsonrpc"":""2.0"",""id"":$id,""error"":{""code"":-32603,""message"":""no roots""}}")]
+    public async Task InputEndOfStream_WithToolAwaitingClientRequest_CompletesRunAsync(string? lastLine)
     {
         // A tool that sends a request to the client (here roots/list) can never get its response once the
         // server's input has ended. That pending request must fail so the handler and RunAsync can finish.
+        // A response that arrived before the end of the input must still reach the tool.
         var clientToServer = new Pipe();
         var serverToClient = new Pipe();
         var toolOutcome = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         await using var transport = new StreamServerTransport(clientToServer.Reader.AsStream(), serverToClient.Writer.AsStream(), loggerFactory: LoggerFactory);
-        await using var server = McpServer.Create(transport, new McpServerOptions
+        var options = new McpServerOptions
         {
             ToolCollection =
             [
@@ -314,7 +318,20 @@ public sealed class RawStreamConformanceTests : LoggedTest, IAsyncDisposable
                     return "done";
                 }, new() { Name = "ask-roots" }),
             ],
-        }, LoggerFactory);
+        };
+
+        // Keep the response in flight until after the input has ended.
+        options.Filters.Message.IncomingFilters.Add(next => async (context, cancellationToken) =>
+        {
+            if (context.JsonRpcMessage is JsonRpcResponse or JsonRpcError)
+            {
+                await Task.Delay(100, cancellationToken);
+            }
+
+            await next(context, cancellationToken);
+        });
+
+        await using var server = McpServer.Create(transport, options, LoggerFactory);
 
         var runTask = server.RunAsync(TestContext.Current.CancellationToken);
 
@@ -336,11 +353,27 @@ public sealed class RawStreamConformanceTests : LoggedTest, IAsyncDisposable
         }
         while (rootsRequest?["method"]?.GetValue<string>() != RequestMethods.RootsList);
 
-        // The client goes away without answering.
+        // The client goes away, either without answering or right after its answer.
+        if (lastLine is not null)
+        {
+            await writer.WriteLineAsync(lastLine.Replace("$id", rootsRequest!["id"]!.ToJsonString()));
+        }
         clientToServer.Writer.Complete();
 
         var outcome = await toolOutcome.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
-        Assert.NotNull(outcome);
+        if (lastLine is null)
+        {
+            Assert.IsType<IOException>(outcome);
+        }
+        else if (lastLine.Contains("error"))
+        {
+            Assert.Contains("no roots", Assert.IsType<McpProtocolException>(outcome).Message);
+        }
+        else
+        {
+            Assert.Null(outcome);
+        }
+
         await runTask.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
     }
 
