@@ -21,9 +21,10 @@ internal sealed class StdioClientSessionTransport(
     private readonly int? _processId = GetProcessId(process);
     private readonly TaskCompletionSource<string?> _exitMessage = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    // How long a send whose pipe broke gives the server's exit to be noticed before it treats the server as running.
-    // That takes milliseconds on an idle machine and hundreds of them on a busy one. Only a server that closed its
-    // stdin and keeps running makes a send wait this long, and no message can reach that server any more.
+    // How long a failed send gives the server's exit to be noticed, and the rest of its stderr to arrive, while no
+    // cleanup has started. That takes milliseconds on an idle machine and hundreds of them on a busy one. Only a server
+    // that closed its stdin and keeps running, which no message can reach any more, or one whose stderr another process
+    // holds open makes a send wait this long. ShutdownTimeout does not apply here: it can be infinite.
     private static readonly TimeSpan s_exitNoticeTimeout = TimeSpan.FromSeconds(2);
 
     private static int? GetProcessId(Process process)
@@ -41,22 +42,11 @@ internal sealed class StdioClientSessionTransport(
         catch (IOException ex)
         {
             // We failed to send due to an I/O error. If the server process has exited, which is then very likely the cause
-            // for the I/O error, we should throw an exception for that instead. The cleanup owns the process once it has
-            // started, so take the exit it records rather than reading a process it may be disposing. A broken pipe with
-            // neither the cleanup started nor the process exited gives an exit a moment to be noticed; any other failure,
-            // or a server still running, fails the send as it is.
-            if (ex.InnerException is IOException && !IsExiting())
-            {
-                try
-                {
-                    await _exitMessage.Task.WaitAsync(s_exitNoticeTimeout, cancellationToken).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                }
-            }
-
-            if (IsExiting() && await GetRecordedExitMessageAsync(cancellationToken).ConfigureAwait(false) is string exitMessage)
+            // for the I/O error, we should throw an exception for that instead. A pipe can break before the exit that broke
+            // it is noticed, so a broken pipe is worth the wait for one. Any other failure of a send to a server that is
+            // still running fails the send at once.
+            if ((ex.InnerException is IOException || IsExiting()) &&
+                await GetExitMessageAsync(cancellationToken).ConfigureAwait(false) is string exitMessage)
             {
                 throw new IOException(exitMessage, ex);
             }
@@ -104,14 +94,7 @@ internal sealed class StdioClientSessionTransport(
 
             // Closing the server's stdin is the portable graceful-shutdown signal for stdio transports.
             // Do this before waiting so a well-behaved server can finish its own cleanup and exit.
-            try
-            {
-                await CloseServerInputAsync(_options.ShutdownTimeout).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                LogStandardInputCloseFailed(Name, ex);
-            }
+            _ = CloseServerInputAsync();
 
             // Ensure all pending ErrorDataReceived events are drained before detaching
             // the handler. GetUnexpectedExitExceptionAsync does this when HasExited is
@@ -120,7 +103,7 @@ internal sealed class StdioClientSessionTransport(
             // so HasExited returns false and the drain is skipped. An unconditional
             // wait here covers that gap. When the drain already happened above, the
             // call returns immediately.
-            await WaitForProcessExitAsync().ConfigureAwait(false);
+            await WaitForProcessExitAsync(_options.ShutdownTimeout).ConfigureAwait(false);
 
             // Detach the stderr handler so no further ErrorDataReceived events
             // are dispatched during or after process disposal.
@@ -169,7 +152,7 @@ internal sealed class StdioClientSessionTransport(
 
         Debug.Assert(StdioClientTransport.HasExited(_process));
 
-        await WaitForProcessExitAsync().ConfigureAwait(false);
+        await WaitForProcessExitAsync(_options.ShutdownTimeout).ConfigureAwait(false);
 
         return new IOException(GetExitMessage());
     }
@@ -177,27 +160,38 @@ internal sealed class StdioClientSessionTransport(
     private bool IsExiting() => Volatile.Read(ref _cleanedUp) != 0 || StdioClientTransport.HasExited(_process);
 
     /// <summary>
-    /// Waits up to <see cref="StdioClientTransportOptions.ShutdownTimeout"/> for the exit that <see cref="CleanupAsync"/>
-    /// records before it disposes the process. After that, a cleanup that has started is still awaited, and with none
-    /// started the process is read.
+    /// Gets the message for the server's exit, or <see langword="null"/> if there is no exit to report: from the process
+    /// while no cleanup has started, otherwise from what <see cref="CleanupAsync"/> records before it disposes the process.
     /// </summary>
-    private async Task<string?> GetRecordedExitMessageAsync(CancellationToken cancellationToken)
+    private async Task<string?> GetExitMessageAsync(CancellationToken cancellationToken)
     {
-        try
+        if (Volatile.Read(ref _cleanedUp) == 0)
         {
-            return await _exitMessage.Task.WaitAsync(_options.ShutdownTimeout, cancellationToken).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            if (Volatile.Read(ref _cleanedUp) != 0)
+#if NET
+            Task exitNoticed = Task.WhenAny(_exitMessage.Task, WaitForProcessExitAsync(s_exitNoticeTimeout));
+#else
+            // Waiting for the process blocks a thread here, for as long as another process holds its stderr open, so a
+            // send waits only for a cleanup.
+            Task exitNoticed = _exitMessage.Task;
+#endif
+            try
             {
-                return await _exitMessage.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await exitNoticed.WaitAsync(s_exitNoticeTimeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
             }
 
-            // No cleanup has started, as when the server exited but a process it started holds its output open,
-            // so nothing is disposing the process.
-            return StdioClientTransport.HasExited(_process) ? GetExitMessage() : null;
+            string? exitMessage = StdioClientTransport.HasExited(_process) ? GetExitMessage() : null;
+
+            // A cleanup that has started since may have disposed the process while it was read, so take its record instead.
+            if (Volatile.Read(ref _cleanedUp) == 0)
+            {
+                return exitMessage;
+            }
         }
+
+        return await _exitMessage.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private string GetExitMessage()
@@ -226,7 +220,7 @@ internal sealed class StdioClientSessionTransport(
     }
 
     /// <summary>
-    /// Waits for the process to exit within <see cref="StdioClientTransportOptions.ShutdownTimeout"/>
+    /// Waits for the process to exit within <paramref name="timeout"/>
     /// and flushes pending <see cref="Process.ErrorDataReceived"/> events.
     /// </summary>
     /// <remarks>
@@ -237,15 +231,15 @@ internal sealed class StdioClientSessionTransport(
     /// This method is idempotent—calling it after the process has already been waited on
     /// returns immediately.
     /// </remarks>
-    private async ValueTask WaitForProcessExitAsync()
+    private async Task WaitForProcessExitAsync(TimeSpan timeout)
     {
         try
         {
 #if NET
-            using var timeoutCts = new CancellationTokenSource(_options.ShutdownTimeout);
+            using var timeoutCts = new CancellationTokenSource(timeout);
             await _process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
 #else
-            if (_process.WaitForExit((int)_options.ShutdownTimeout.TotalMilliseconds))
+            if (_process.WaitForExit((int)timeout.TotalMilliseconds))
             {
                 _process.WaitForExit();
             }

@@ -220,14 +220,17 @@ public class StdioClientTransportTests(ITestOutputHelper testOutputHelper) : Log
     }
 
     [Theory(Skip = "Platform not supported by this test.", SkipUnless = nameof(IsUnixWithStdErrCallbackSupported))]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendMessageAsync_ServerExitedButItsChildHoldsOutput_ThrowsWithExitDetails(bool disposeFirst)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task SendMessageAsync_ServerExitedButItsChildHoldsOutput_ThrowsWithExitDetails(bool disposeFirst, bool infiniteShutdownTimeout)
     {
         // The server exits with code 3, but a child it started in the background keeps its stdout and stderr open,
         // so the transport never reads the end of the server's output. A send after the exit must still report it,
-        // both before anything disposes the transport and after the client has disposed it. The child reports in
-        // itself, once it no longer holds the server's stdin: while it does, a send still succeeds.
+        // both before anything disposes the transport and after the client has disposed it, and however long the
+        // shutdown timeout. With an infinite one the child lets go of stderr, which the dispose waits for. The child
+        // reports in itself, once it no longer holds the server's stdin: while it does, a send still succeeds.
+        string childStdErr = infiniteShutdownTimeout ? "2>/dev/null" : "";
         string id = Guid.NewGuid().ToString("N");
         int serverId = 0;
         int childId = 0;
@@ -236,8 +239,8 @@ public class StdioClientTransportTests(ITestOutputHelper testOutputHelper) : Log
         StdioClientTransport transport = new(new()
         {
             Command = "sh",
-            Arguments = ["-c", $"echo {id} >&2; SERVER=$$ sh -c 'echo started $SERVER $$ >&2; exec sleep 60' </dev/null & exit 3"],
-            ShutdownTimeout = TimeSpan.FromMilliseconds(500),
+            Arguments = ["-c", $"echo {id} >&2; SERVER=$$ sh -c 'echo started $SERVER $$ >&2; exec sleep 60 {childStdErr}' </dev/null & exit 3"],
+            ShutdownTimeout = infiniteShutdownTimeout ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(500),
             StandardErrorLines = line =>
             {
                 string[] parts = line.Split(' ');
@@ -345,6 +348,24 @@ public class StdioClientTransportTests(ITestOutputHelper testOutputHelper) : Log
         {
             KillIfRunning(orphanId);
         }
+    }
+
+    [Fact(Skip = "Platform not supported by this test.", SkipUnless = nameof(IsUnixWithStdErrCallbackSupported))]
+    public async Task SendMessageAsync_CancelledWhileBlocked_ThrowsWithCallersToken()
+    {
+        // The server never reads its stdin, so a large send blocks on the full pipe until the caller cancels it.
+        StdioClientTransport transport = new(new() { Command = "sleep", Arguments = ["60"], ShutdownTimeout = TimeSpan.FromMilliseconds(500) }, LoggerFactory);
+        await using ITransport session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task blockedSend = session.SendMessageAsync(
+            new JsonRpcNotification { Method = NotificationMethods.InitializedNotification, Params = JsonValue.Create(new string('x', 4 * 1024 * 1024)) },
+            cts.Token);
+        Assert.False(blockedSend.IsCompleted);
+        cts.Cancel();
+
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blockedSend.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal(cts.Token, exception.CancellationToken);
     }
 
     private static void KillIfRunning(int processId)
