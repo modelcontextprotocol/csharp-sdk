@@ -28,7 +28,7 @@ public class EverythingServerListenFilterTests : ClientServerTestBase
     public EverythingServerListenFilterTests(ITestOutputHelper testOutputHelper)
         : base(testOutputHelper, startServer: false)
     {
-        // The sample's tools rely on reflection-based serialization, which the net9.0 test build disables.
+        // The sample's tools rely on reflection-based serialization, which the net11.0 test build disables.
         Assert.SkipUnless(JsonSerializer.IsReflectionEnabledByDefault, "The EverythingServer sample requires reflection-based serialization.");
 
         McpServerBuilder

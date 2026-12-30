@@ -389,7 +389,7 @@ internal static partial class UriTemplate
                         (value is IFormattable f ? f.ToString(null, CultureInfo.InvariantCulture) : value.ToString()) ??
                         string.Empty;
 
-                    s = Encode((uint)prefixLength < s.Length ? s.Substring(0, prefixLength) : s, modifierBehavior.AllowReserved);
+                    s = Encode(prefixLength >= 0 ? TruncateToScalars(s, prefixLength) : s, modifierBehavior.AllowReserved);
                     if (!modifierBehavior.Named)
                     {
                         expansions.Add(s);
@@ -413,6 +413,19 @@ internal static partial class UriTemplate
         }
 
         return builder.ToStringAndClear();
+    }
+
+    /// <summary>Returns at most <paramref name="maxLength"/> Unicode scalars from the start of <paramref name="value"/>.</summary>
+    /// <remarks>RFC 6570 counts a prefix modifier in characters, so a surrogate pair is kept whole.</remarks>
+    private static string TruncateToScalars(string value, int maxLength)
+    {
+        int length = 0;
+        for (int count = 0; count < maxLength && length < value.Length; count++)
+        {
+            length += char.IsSurrogatePair(value, length) ? 2 : 1;
+        }
+
+        return length < value.Length ? value.Substring(0, length) : value;
     }
 
     private static void AppendJoin(ref DefaultInterpolatedStringHandler builder, string separator, List<string> values)
@@ -464,30 +477,30 @@ internal static partial class UriTemplate
             }
             else
             {
-                AppendHex(ref builder, c);
+                // A supplementary character is a surrogate pair and must be UTF-8 encoded as a single scalar.
+                int charCount = char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]) ? 2 : 1;
+                AppendHex(ref builder, value.AsSpan(i, charCount));
+                i += charCount - 1;
             }
         }
 
         return builder.ToStringAndClear();
 
-        static void AppendHex(ref DefaultInterpolatedStringHandler builder, char c)
+        static void AppendHex(ref DefaultInterpolatedStringHandler builder, ReadOnlySpan<char> chars)
         {
             ReadOnlySpan<char> hexDigits = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'];
 
-            if (c <= 0x7F)
+            if (chars.Length == 1 && chars[0] <= 0x7F)
             {
+                char c = chars[0];
                 builder.AppendLiteral("%");
                 builder.AppendFormatted(hexDigits[c >> 4]);
                 builder.AppendFormatted(hexDigits[c & 0xF]);
             }
             else
             {
-#if NET
-                Span<byte> utf8 = stackalloc byte[Encoding.UTF8.GetMaxByteCount(1)];
-                foreach (byte b in utf8.Slice(0, new Rune(c).EncodeToUtf8(utf8)))
-#else
-                foreach (byte b in Encoding.UTF8.GetBytes([c]))
-#endif
+                Span<byte> utf8 = stackalloc byte[4];
+                foreach (byte b in utf8.Slice(0, Encoding.UTF8.GetBytes(chars, utf8)))
                 {
                     builder.AppendLiteral("%");
                     builder.AppendFormatted(hexDigits[b >> 4]);
