@@ -144,6 +144,15 @@ handles the full task lifecycle automatically:
   most once.
 - Returns the final <xref:ModelContextProtocol.Protocol.CallToolResult> when the task completes,
   or throws <xref:ModelContextProtocol.McpException> on `Failed`/`Cancelled`.
+- Sends a best-effort `tasks/cancel` if the caller's `CancellationToken` fires while it's polling,
+  so the server doesn't keep running an abandoned task.
+
+`CallToolAsTaskAsync` and `CallToolWithPollingAsync` throw <xref:ModelContextProtocol.McpException>
+if the server returns a `resultType` other than `"complete"` or `"task"`. Similarly, core typed
+methods such as `CallToolAsync` throw if the result has a `resultType` other than `"complete"`. For
+example, this happens if an app sets the Tasks extension capability globally and a server responds
+to a plain `CallToolAsync` call with a task. Use the Tasks extension methods for calls that can
+create tasks.
 
 ```csharp
 using ModelContextProtocol.Extensions.Tasks;

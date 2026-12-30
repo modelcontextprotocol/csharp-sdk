@@ -77,7 +77,29 @@ public abstract partial class McpSession : IAsyncDisposable
         };
 
         JsonRpcResponse response = await SendRequestAsync(jsonRpcRequest, cancellationToken).ConfigureAwait(false);
+        ThrowIfUnsupportedResultType(method, response.Result);
         return JsonSerializer.Deserialize(response.Result, resultTypeInfo) ?? throw new JsonException("Unexpected JSON result in response.");
+    }
+
+    /// <summary>
+    /// Throws if a result carries a <c>resultType</c> other than <c>"complete"</c>, which the typed request
+    /// path cannot represent. A missing <c>resultType</c> is treated as complete for older protocol versions.
+    /// </summary>
+    private static void ThrowIfUnsupportedResultType(string method, JsonNode? result)
+    {
+        if (result is JsonObject resultObject &&
+            resultObject.TryGetPropertyValue("resultType", out var resultTypeNode) &&
+            resultTypeNode is not null)
+        {
+            string? resultType = resultTypeNode is JsonValue resultTypeValue && resultTypeValue.TryGetValue(out string? value) ? value : null;
+            if (resultType != "complete")
+            {
+                throw new McpException(
+                    $"The response to '{method}' has unsupported resultType '{resultType ?? resultTypeNode.ToJsonString()}'. " +
+                    "This typically means a request advertised a capability (for example, via request metadata) whose " +
+                    "result kind is not handled by this method. Use an API that understands that result kind.");
+            }
+        }
     }
 
     /// <summary>
