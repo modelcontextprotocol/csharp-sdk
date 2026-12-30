@@ -248,38 +248,70 @@ public static class McpTasksBuilderExtensions
             string taskId,
             CancellationToken taskCancellationToken)
         {
+            // Mirrors Core's limit for resolving MRTR rounds on behalf of clients that don't support MRTR.
+            const int MaxInputRounds = 10;
+
             try
             {
-                var augmented = await next(request, taskCancellationToken).ConfigureAwait(false);
-
-                if (augmented.IsAlternate)
+                for (int round = 0; ; round++)
                 {
-                    var error = new JsonRpcErrorDetail
+                    InputRequiredResult inputRequiredResult;
+                    try
                     {
-                        Code = (int)McpErrorCode.InternalError,
-                        Message = $"{nameof(IMcpTaskStore)} is configured and the {nameof(McpServerHandlers.CallToolWithAlternateHandler)} returned IsAlternate = true. Use only one mechanism.",
-                    };
-                    var errorJson = JsonSerializer.SerializeToElement(error, McpJsonUtilities.ProtocolOptions.GetTypeInfo<JsonRpcErrorDetail>());
-                    await _store.SetFailedAsync(taskId, errorJson).ConfigureAwait(false);
-                    return;
-                }
+                        var augmented = await next(request, taskCancellationToken).ConfigureAwait(false);
 
-                var resultJson = JsonSerializer.SerializeToElement(augmented.Result!, McpJsonUtilities.ProtocolOptions.GetTypeInfo<CallToolResult>());
-                await _store.SetCompletedAsync(taskId, resultJson).ConfigureAwait(false);
+                        if (!augmented.IsAlternate)
+                        {
+                            var resultJson = JsonSerializer.SerializeToElement(augmented.Result!, McpJsonUtilities.ProtocolOptions.GetTypeInfo<CallToolResult>());
+                            await _store.SetCompletedAsync(taskId, resultJson).ConfigureAwait(false);
+                            return;
+                        }
+
+                        if (GetReturnedInputRequiredResult(augmented) is not { } returnedInputRequired)
+                        {
+                            await SetFailedAsync(
+                                taskId,
+                                McpErrorCode.InternalError,
+                                $"{nameof(IMcpTaskStore)} is configured and the {nameof(McpServerHandlers.CallToolWithAlternateHandler)} returned IsAlternate = true. Use only one mechanism.").ConfigureAwait(false);
+                            return;
+                        }
+
+                        inputRequiredResult = returnedInputRequired;
+                    }
+                    catch (InputRequiredException ex)
+                    {
+                        inputRequiredResult = ex.Result;
+                    }
+
+                    if (round >= MaxInputRounds)
+                    {
+                        await SetFailedAsync(
+                            taskId,
+                            McpErrorCode.InternalError,
+                            $"Tool '{request.Params?.Name}' exceeded {MaxInputRounds} input-required rounds without completing.").ConfigureAwait(false);
+                        return;
+                    }
+
+                    IDictionary<string, InputResponse>? inputResponses = null;
+                    if (inputRequiredResult.InputRequests is { Count: > 0 } inputRequests)
+                    {
+                        inputResponses = await ResolveInputRequestsThroughStoreAsync(taskId, inputRequests, taskCancellationToken).ConfigureAwait(false);
+                    }
+                    else if (inputRequiredResult.RequestState is null)
+                    {
+                        await SetFailedAsync(
+                            taskId,
+                            McpErrorCode.InternalError,
+                            $"Tool '{request.Params?.Name}' returned an input-required result without inputRequests or requestState.").ConfigureAwait(false);
+                        return;
+                    }
+
+                    request = CreateInputRetryRequest(request, inputResponses, inputRequiredResult.RequestState);
+                }
             }
             catch (OperationCanceledException) when (taskCancellationToken.IsCancellationRequested)
             {
                 await _store.SetCancelledAsync(taskId, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (InputRequiredException)
-            {
-                var error = new JsonRpcErrorDetail
-                {
-                    Code = (int)McpErrorCode.InvalidRequest,
-                    Message = "MRTR and tasks cannot be composed via [McpServerTool] yet.",
-                };
-                var errorJson = JsonSerializer.SerializeToElement(error, McpJsonUtilities.ProtocolOptions.GetTypeInfo<JsonRpcErrorDetail>());
-                await _store.SetFailedAsync(taskId, errorJson).ConfigureAwait(false);
             }
             catch (McpProtocolException mcpEx)
             {
@@ -305,6 +337,139 @@ public static class McpTasksBuilderExtensions
                 var resultJson = JsonSerializer.SerializeToElement(errorResult, McpJsonUtilities.ProtocolOptions.GetTypeInfo<CallToolResult>());
                 await _store.SetCompletedAsync(taskId, resultJson).ConfigureAwait(false);
             }
+        }
+
+        private async Task SetFailedAsync(string taskId, McpErrorCode code, string message)
+        {
+            var error = new JsonRpcErrorDetail { Code = (int)code, Message = message };
+            var errorJson = JsonSerializer.SerializeToElement(error, McpJsonUtilities.ProtocolOptions.GetTypeInfo<JsonRpcErrorDetail>());
+            await _store.SetFailedAsync(taskId, errorJson).ConfigureAwait(false);
+        }
+
+        private static InputRequiredResult? GetReturnedInputRequiredResult(ResultOrAlternate<CallToolResult> augmented)
+        {
+            if (augmented.Alternate is InputRequiredResult inputRequiredResult)
+            {
+                return inputRequiredResult;
+            }
+
+            if (augmented.Alternate is { ResultType: "input_required" } alternate && augmented.AlternateTypeInfo is { } alternateTypeInfo)
+            {
+                var alternateJson = JsonSerializer.SerializeToElement(alternate, alternateTypeInfo);
+                return alternateJson.Deserialize(McpJsonUtilities.ProtocolOptions.GetTypeInfo<InputRequiredResult>());
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Publishes MRTR input requests through the task store and waits for the client to resolve all of them
+        /// via <c>tasks/update</c>. Each request is published under a fresh identifier because clients may skip
+        /// keys they've already resolved, and tools commonly reuse the same key across rounds. Responses are
+        /// mapped back to the tool's original keys.
+        /// </summary>
+        private async Task<IDictionary<string, InputResponse>> ResolveInputRequestsThroughStoreAsync(
+            string taskId,
+            IDictionary<string, InputRequest> inputRequests,
+            CancellationToken cancellationToken)
+        {
+            var originalKeys = new Dictionary<string, string>(inputRequests.Count, StringComparer.Ordinal);
+            var storeRequests = new Dictionary<string, InputRequest>(inputRequests.Count, StringComparer.Ordinal);
+            foreach (var kvp in inputRequests)
+            {
+                var storeKey = Guid.NewGuid().ToString("N");
+                originalKeys[storeKey] = kvp.Key;
+                storeRequests[storeKey] = kvp.Value;
+            }
+
+            var responses = new Dictionary<string, InputResponse>(inputRequests.Count, StringComparer.Ordinal);
+            var allReceived = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            void handler(InputResponseReceivedEventArgs args)
+            {
+                if (args.TaskId != taskId || !originalKeys.TryGetValue(args.RequestId, out var originalKey))
+                {
+                    return;
+                }
+
+                lock (responses)
+                {
+                    responses[originalKey] = args.Response;
+                    if (responses.Count == originalKeys.Count)
+                    {
+                        allReceived.TrySetResult(true);
+                    }
+                }
+            }
+
+            _store.InputResponseReceived += handler;
+            try
+            {
+                await _store.SetInputRequestsAsync(taskId, storeRequests, cancellationToken).ConfigureAwait(false);
+
+                using (cancellationToken.Register(static state => ((TaskCompletionSource<bool>)state!).TrySetCanceled(), allReceived))
+                {
+                    await allReceived.Task.ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _store.InputResponseReceived -= handler;
+            }
+
+            lock (responses)
+            {
+                return new Dictionary<string, InputResponse>(responses, StringComparer.Ordinal);
+            }
+        }
+
+        /// <summary>
+        /// Creates the request for the next MRTR round, mirroring how Core retries a handler for clients that
+        /// don't support MRTR: the original params are cloned with the round's <c>inputResponses</c> and
+        /// <c>requestState</c>, replacing anything carried over from the previous round.
+        /// </summary>
+        private static RequestContext<CallToolRequestParams> CreateInputRetryRequest(
+            RequestContext<CallToolRequestParams> request,
+            IDictionary<string, InputResponse>? inputResponses,
+            string? requestState)
+        {
+            var paramsObj = request.JsonRpcRequest.Params?.DeepClone() as JsonObject ?? new JsonObject();
+
+            if (inputResponses is not null)
+            {
+                paramsObj["inputResponses"] = JsonSerializer.SerializeToNode(
+                    inputResponses, McpJsonUtilities.ProtocolOptions.GetTypeInfo<IDictionary<string, InputResponse>>());
+            }
+            else
+            {
+                paramsObj.Remove("inputResponses");
+            }
+
+            if (requestState is not null)
+            {
+                paramsObj["requestState"] = requestState;
+            }
+            else
+            {
+                paramsObj.Remove("requestState");
+            }
+
+            var jsonRpcRequest = new JsonRpcRequest
+            {
+                Id = request.JsonRpcRequest.Id,
+                Method = request.JsonRpcRequest.Method,
+                Params = paramsObj,
+                Context = request.JsonRpcRequest.Context,
+            };
+
+            var callToolParams = paramsObj.Deserialize(McpJsonUtilities.ProtocolOptions.GetTypeInfo<CallToolRequestParams>())
+                ?? throw new JsonException("Failed to deserialize CallToolRequestParams for the next input round.");
+
+            return new RequestContext<CallToolRequestParams>(request.Server, jsonRpcRequest, callToolParams)
+            {
+                MatchedPrimitive = request.MatchedPrimitive,
+                Services = request.Services,
+            };
         }
 
         private async ValueTask<JsonNode?> HandleGetTask(RequestContext<JsonNode?> context, CancellationToken cancellationToken)

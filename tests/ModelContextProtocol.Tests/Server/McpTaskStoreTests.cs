@@ -278,39 +278,17 @@ public class McpTaskStoreTests : ClientServerTestBase
     }
 
     [Fact]
-    public async Task InputRequiredException_FromTool_FailsTaskWithActionableMessage()
+    public async Task InputRequiredException_FromTool_RetriesWithRequestStateAndCompletes()
     {
-        // [McpServerTool] methods that throw InputRequiredException can't compose with the task-store
-        // wrapper today: the taskId was already returned synchronously and there's no way to surface
-        // InputRequiredResult retroactively. The wrapper must fail the task with a clear, actionable
-        // message instead of leaking the raw exception through the generic catch.
+        // A requestState-only InputRequiredException (for example, load shedding) has nothing for the client
+        // to resolve, so the task wrapper retries the tool with the requestState instead of failing the task.
         await using var client = await CreateMcpClientForServer();
-        var ct = TestContext.Current.CancellationToken;
 
-        var augmented = await client.CallToolAsTaskAsync(
-            new CallToolRequestParams { Name = "mrtr-tool" }, ct);
+        var result = await client.CallToolWithPollingAsync(
+            new CallToolRequestParams { Name = "mrtr-tool" },
+            cancellationToken: TestContext.Current.CancellationToken);
 
-        var taskId = augmented.TaskCreated!.TaskId;
-
-        GetTaskResult? taskResult = null;
-        for (int i = 0; i < 20; i++)
-        {
-            await Task.Delay(50, ct);
-            taskResult = await client.GetTaskAsync(taskId, ct);
-            if (taskResult is FailedTaskResult)
-            {
-                break;
-            }
-        }
-
-        var failed = Assert.IsType<FailedTaskResult>(taskResult);
-        Assert.Equal(JsonValueKind.Object, failed.Error.ValueKind);
-        Assert.Equal((int)McpErrorCode.InvalidRequest, failed.Error.GetProperty("code").GetInt32());
-
-        var message = failed.Error.GetProperty("message").GetString();
-        Assert.NotNull(message);
-        Assert.Contains("MRTR", message);
-        Assert.Contains("tasks", message);
+        Assert.Equal("resumed", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
     [Fact]
@@ -719,8 +697,10 @@ public class McpTaskStoreTests : ClientServerTestBase
             throw new McpProtocolException("custom-protocol-message", McpErrorCode.InvalidParams);
 
         [McpServerTool(Name = "mrtr-tool"), System.ComponentModel.Description("A tool that throws InputRequiredException (MRTR)")]
-        public static string MrtrTool() =>
-            throw new InputRequiredException(requestState: "test-state");
+        public static string MrtrTool(RequestContext<CallToolRequestParams> context) =>
+            context.Params?.RequestState == "test-state"
+                ? "resumed"
+                : throw new InputRequiredException(requestState: "test-state");
 
         [McpServerTool(Name = "elicit-tool"), System.ComponentModel.Description("A tool that elicits")]
         public static async Task<string> ElicitTool(McpServer server, CancellationToken cancellationToken)
