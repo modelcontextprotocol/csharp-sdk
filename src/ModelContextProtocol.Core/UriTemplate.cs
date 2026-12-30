@@ -109,9 +109,9 @@ internal static partial class UriTemplate
 #endif
 
         // Appends a regex fragment to `pattern` that matches an optional query string starting
-        // with the given `prefix` (? or &), and up to one occurrence of each name in
-        // `paramNames`. Each parameter is made optional and captured by a named group
-        // of the form “paramName=value”.
+        // with the given `prefix` (? or &), and any of the names in `paramNames`, in any order.
+        // Each parameter is made optional and captured by a named group of the form
+        // “paramName=value”. If a name is repeated, its last value is captured.
         static void AppendQueryExpression(ref DefaultInterpolatedStringHandler pattern, List<string> paramNames, char prefix)
         {
             Debug.Assert(prefix is '?' or '&');
@@ -121,21 +121,29 @@ internal static partial class UriTemplate
 
             if (paramNames.Count > 0)
             {
-                AppendParameter(ref pattern, paramNames[0]);
-                for (int i = 1; i < paramNames.Count; i++)
-                {
-                    pattern.AppendLiteral("\\&?");
-                    AppendParameter(ref pattern, paramNames[i]);
-                }
+                AppendAnyParameter(ref pattern, paramNames);
+                pattern.AppendLiteral("(?:\\&");
+                AppendAnyParameter(ref pattern, paramNames);
+                pattern.AppendLiteral(")*");
 
-                static void AppendParameter(ref DefaultInterpolatedStringHandler pattern, string paramName)
+                static void AppendAnyParameter(ref DefaultInterpolatedStringHandler pattern, List<string> paramNames)
                 {
-                    paramName = Regex.Escape(paramName);
                     pattern.AppendLiteral("(?:");
-                    pattern.AppendFormatted(paramName);
-                    pattern.AppendLiteral("=(?<");
-                    pattern.AppendFormatted(paramName);
-                    pattern.AppendLiteral(">[^/?&]*))?");
+                    for (int i = 0; i < paramNames.Count; i++)
+                    {
+                        if (i > 0)
+                        {
+                            pattern.AppendLiteral("|");
+                        }
+
+                        string paramName = Regex.Escape(paramNames[i]);
+                        pattern.AppendFormatted(paramName);
+                        pattern.AppendLiteral("=(?<");
+                        pattern.AppendFormatted(paramName);
+                        pattern.AppendLiteral(">[^/?&]*)");
+                    }
+
+                    pattern.AppendLiteral(")?");
                 }
             }
 

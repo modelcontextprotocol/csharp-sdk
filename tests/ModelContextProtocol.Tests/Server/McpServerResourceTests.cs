@@ -365,6 +365,38 @@ public partial class McpServerResourceTests
         Assert.Equal("first42", ((TextResourceContents)result.Contents[0]).Text);
     }
 
+    [Theory]
+    [InlineData("resource://find{?q,limit,page}", "resource://find?q=x&limit=5&page=2", "x|5|2")]
+    [InlineData("resource://find{?q,limit,page}", "resource://find?limit=5&q=x&page=2", "x|5|2")]
+    [InlineData("resource://find{?q,limit,page}", "resource://find?page=2&limit=5&q=a%26b", "a&b|5|2")]
+    [InlineData("resource://find{?q,limit,page}", "resource://find?page=2&q=x", "x|0|2")]
+    [InlineData("resource://find{?q,limit,page}", "resource://find?q=&limit=5", "|5|0")]
+    [InlineData("resource://find{?q,limit,page}", "resource://find?q=limit=5", "limit=5|0|0")]
+    [InlineData("resource://find{?q,limit,page}", "resource://find?q=x&", "x|0|0")]
+    [InlineData("resource://find?q=x{&limit,page}", "resource://find?q=x&page=2&limit=5", "|5|2")]
+    [InlineData("resource://find{?q}{&limit,page}", "resource://find?q=x&page=2&limit=5", "x|5|2")]
+    public async Task UriTemplate_QueryParameters_MatchInAnyOrder(string uriTemplate, string uri, string expected)
+    {
+        McpServerResource t = McpServerResource.Create(
+            (string? q = null, int limit = 0, int page = 0) => $"{q}|{limit}|{page}",
+            new() { Name = "find", UriTemplate = uriTemplate });
+
+        Assert.True(t.IsMatch(uri));
+        ReadResourceResult result = await t.ReadAsync(
+            new RequestContext<ReadResourceRequestParams>(new Mock<McpServer>().Object, CreateTestJsonRpcRequest(), new() { Uri = uri }),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(expected, ((TextResourceContents)result.Contents[0]).Text);
+    }
+
+    [Theory]
+    [InlineData("resource://find?limit=5&unknown=1&q=x")]
+    [InlineData("resource://find&limit=5&q=x")]
+    public void UriTemplate_QueryParameters_OtherContent_DoesNotMatch(string uri)
+    {
+        McpServerResource t = McpServerResource.Create((string q, int limit) => q + limit, new() { UriTemplate = "resource://find{?q,limit}" });
+        Assert.False(t.IsMatch(uri));
+    }
+
     [Fact]
     public async Task SupportsMcpServer()
     {
