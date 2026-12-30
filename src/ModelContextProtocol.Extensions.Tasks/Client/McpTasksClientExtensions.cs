@@ -44,11 +44,25 @@ public static class McpTasksClientExtensions
 
         if (response.Result is JsonObject resultObj &&
             resultObj.TryGetPropertyValue("resultType", out var resultTypeNode) &&
-            string.Equals(resultTypeNode?.GetValue<string>(), "task", StringComparison.Ordinal))
+            resultTypeNode is not null)
         {
-            var taskCreated = resultObj.Deserialize(McpTasksJsonContext.Default.CreateTaskResult)
-                ?? throw new JsonException("Failed to deserialize CreateTaskResult from response.");
-            return new ResultOrCreatedTask<CallToolResult>(taskCreated);
+            string resultType = resultTypeNode is JsonValue resultTypeValue && resultTypeValue.TryGetValue(out string? value) && value is not null
+                ? value
+                : resultTypeNode.ToJsonString();
+
+            if (string.Equals(resultType, "task", StringComparison.Ordinal))
+            {
+                var taskCreated = resultObj.Deserialize(McpTasksJsonContext.Default.CreateTaskResult)
+                    ?? throw new JsonException("Failed to deserialize CreateTaskResult from response.");
+                return new ResultOrCreatedTask<CallToolResult>(taskCreated);
+            }
+
+            if (!string.Equals(resultType, "complete", StringComparison.Ordinal))
+            {
+                throw new McpException(
+                    $"The response to '{RequestMethods.ToolsCall}' has unsupported resultType '{resultType}'. " +
+                    "Expected 'complete' or 'task'.");
+            }
         }
 
         var callToolResult = JsonSerializer.Deserialize(response.Result, McpJsonUtilities.ProtocolOptions.GetTypeInfo<CallToolResult>())
@@ -244,6 +258,35 @@ public static class McpTasksClientExtensions
         int maxConsecutiveStuckPolls,
         CancellationToken cancellationToken)
     {
+        try
+        {
+            return await PollTaskToCompletionCoreAsync(client, taskCreated, maxConsecutiveStuckPolls, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller gave up on the task. Ask the server to stop working on it rather than orphaning it.
+            await TryCancelTaskAsync(client, taskCreated.TaskId).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static async ValueTask TryCancelTaskAsync(McpClient client, string taskId)
+    {
+        try
+        {
+            await CancelTaskAsync(client, taskId, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+    }
+
+    private static async ValueTask<CallToolResult> PollTaskToCompletionCoreAsync(
+        McpClient client,
+        CreateTaskResult taskCreated,
+        int maxConsecutiveStuckPolls,
+        CancellationToken cancellationToken)
+    {
         string taskId = taskCreated.TaskId;
         long pollIntervalMs = taskCreated.PollIntervalMs ?? 1000;
         HashSet<string>? resolvedRequestKeys = null;
@@ -305,14 +348,7 @@ public static class McpTasksClientExtensions
                         }
                         catch
                         {
-                            try
-                            {
-                                await CancelTaskAsync(client, taskId, CancellationToken.None).ConfigureAwait(false);
-                            }
-                            catch
-                            {
-                            }
-
+                            await TryCancelTaskAsync(client, taskId).ConfigureAwait(false);
                             throw;
                         }
 
@@ -330,14 +366,7 @@ public static class McpTasksClientExtensions
                     }
                     else if (++consecutiveStuckPolls >= maxConsecutiveStuckPolls)
                     {
-                        try
-                        {
-                            await CancelTaskAsync(client, taskId, CancellationToken.None).ConfigureAwait(false);
-                        }
-                        catch
-                        {
-                        }
-
+                        await TryCancelTaskAsync(client, taskId).ConfigureAwait(false);
                         throw new McpException(
                             $"Task '{taskId}' has remained in '{McpTaskStatus.InputRequired}' for {maxConsecutiveStuckPolls} consecutive polls " +
                             "without publishing new input requests after all previously requested inputs were resolved.");

@@ -19,6 +19,7 @@ public class TaskCancellationIntegrationTests : ClientServerTestBase
 {
     private readonly TaskCompletionSource<bool> _toolCancellationFired = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<bool> _toolStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<bool> _taskPolled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public TaskCancellationIntegrationTests(ITestOutputHelper testOutputHelper)
         : base(testOutputHelper)
@@ -30,6 +31,19 @@ public class TaskCancellationIntegrationTests : ClientServerTestBase
 
     protected override void ConfigureServices(ServiceCollection services, IMcpServerBuilder mcpServerBuilder)
     {
+        mcpServerBuilder.Services.Configure<McpServerOptions>(options =>
+        {
+            options.Filters.Message.IncomingFilters.Add(next => async (context, cancellationToken) =>
+            {
+                if (context.JsonRpcMessage is JsonRpcRequest { Method: TasksProtocol.MethodTasksGet })
+                {
+                    _taskPolled.TrySetResult(true);
+                }
+
+                await next(context, cancellationToken);
+            });
+        });
+
         mcpServerBuilder
             .WithTasks(new InMemoryMcpTaskStore
             {
@@ -106,6 +120,26 @@ public class TaskCancellationIntegrationTests : ClientServerTestBase
 
         // Cleanup
         await client.CancelTaskAsync(taskId, ct);
+    }
+
+    [Fact]
+    public async Task CallToolWithPollingAsync_CallerCancellation_CancelsServerTask()
+    {
+        await using var client = await CreateMcpClientForServer();
+        var ct = TestContext.Current.CancellationToken;
+        using var callerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var pollingTask = client.CallToolWithPollingAsync(
+            new CallToolRequestParams { Name = "long-running-tool" },
+            cancellationToken: callerCts.Token).AsTask();
+
+        // Cancel only after the client has the task ID and is polling, so it has a task to cancel.
+        await _toolStarted.Task.WaitAsync(TestConstants.DefaultTimeout, ct);
+        await _taskPolled.Task.WaitAsync(TestConstants.DefaultTimeout, ct);
+        callerCts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pollingTask);
+        Assert.True(await _toolCancellationFired.Task.WaitAsync(TestConstants.DefaultTimeout, ct));
     }
 }
 

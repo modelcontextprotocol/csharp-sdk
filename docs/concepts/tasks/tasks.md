@@ -76,6 +76,14 @@ When tasks are enabled with `WithTasks` the SDK automatically:
   surface as entries in the task's `inputRequests` instead of as direct JSON-RPC requests.
 - Plumbs a `CancellationToken` through to the tool that fires when the client invokes
   `tasks/cancel`, so cancellation propagates cooperatively.
+- Surfaces multi-round-trip requests (MRTR) from the background tool, thrown as
+  <xref:ModelContextProtocol.Protocol.InputRequiredException> or returned as an
+  <xref:ModelContextProtocol.Protocol.InputRequiredResult>, as the task's `inputRequests`. When
+  the client responds via `tasks/update`, the tool runs again with the matching `inputResponses`
+  and any `requestState`, the same way Core retries tools for clients that don't support MRTR.
+  `requestState` stays in server memory and is never written to the store. Each round's
+  requests are published under fresh keys, so a tool can reuse the same key across rounds. A task
+  that keeps requiring input after 10 rounds fails.
 
 Alternate-result `tools/call` filters run in registration order, with the Tasks filter creating a task at its position in that order. Filters before Tasks run before task creation. Filters after Tasks run in the background before the ordinary filter pipeline. ASP.NET Core tool authorization uses an alternate-result filter registered before Tasks, so an unauthorized call does not create a task.
 
@@ -144,6 +152,15 @@ handles the full task lifecycle automatically:
   most once.
 - Returns the final <xref:ModelContextProtocol.Protocol.CallToolResult> when the task completes,
   or throws <xref:ModelContextProtocol.McpException> on `Failed`/`Cancelled`.
+- Sends a best-effort `tasks/cancel` if the caller's `CancellationToken` fires while it's polling,
+  so the server doesn't keep running an abandoned task.
+
+`CallToolAsTaskAsync` and `CallToolWithPollingAsync` throw <xref:ModelContextProtocol.McpException>
+if the server returns a `resultType` other than `"complete"` or `"task"`. Similarly, core typed
+methods such as `CallToolAsync` throw if the result has a `resultType` other than `"complete"`. For
+example, this happens if an app sets the Tasks extension capability globally and a server responds
+to a plain `CallToolAsync` call with a task. Use the Tasks extension methods for calls that can
+create tasks.
 
 ```csharp
 using ModelContextProtocol.Extensions.Tasks;

@@ -5,6 +5,8 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 
 #pragma warning disable MCPEXP001
 
@@ -41,7 +43,72 @@ public class McpClientTaskMethodsTests : ClientServerTestBase
             {
                 Name = "test-tool",
                 Description = "A test tool"
+            }),
+            McpServerTool.Create(
+            () => "unreachable",
+            new McpServerToolCreateOptions
+            {
+                Name = "unknown-result-type-tool",
+                Description = "A tool whose result is replaced with an unrecognized resultType"
             })]);
+
+        mcpServerBuilder.Services.Configure<McpServerOptions>(options =>
+        {
+#pragma warning disable MCPEXP002 // exercises the experimental CallToolWithAlternateFilters seam
+            options.Filters.Request.CallToolWithAlternateFilters.Insert(0, (request, next, cancellationToken) =>
+                request.Params?.Name == "unknown-result-type-tool"
+                    ? new ValueTask<ResultOrAlternate<CallToolResult>>(ResultOrAlternate<CallToolResult>.FromAlternate(
+                        new CallToolResult { ResultType = "unknown-kind" },
+                        (JsonTypeInfo<CallToolResult>)McpJsonUtilities.DefaultOptions.GetTypeInfo(typeof(CallToolResult))))
+                    : next(request, cancellationToken));
+#pragma warning restore MCPEXP002
+        });
+    }
+
+    [Fact]
+    public async Task CallToolAsync_UnknownResultType_ThrowsMcpException()
+    {
+        await using var client = await CreateMcpClientForServer();
+
+        var exception = await Assert.ThrowsAsync<McpException>(async () =>
+            await client.CallToolAsync("unknown-result-type-tool", cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("'unknown-kind'", exception.Message);
+    }
+
+    [Fact]
+    public async Task CallToolAsync_GlobalTasksCapability_ThrowsForTaskResult()
+    {
+        // Advertising the tasks extension on every request lets the server answer a plain CallToolAsync with a
+        // task. Core can't represent that result, so it must fail clearly rather than return an empty result.
+        await using var client = await CreateMcpClientForServer(new McpClientOptions
+        {
+            Capabilities = new ClientCapabilities
+            {
+                Extensions = new Dictionary<string, object> { [TasksProtocol.ExtensionId] = new JsonObject() },
+            },
+        });
+
+        var exception = await Assert.ThrowsAsync<McpException>(async () =>
+            await client.CallToolAsync(
+                "test-tool",
+                new Dictionary<string, object?> { ["input"] = "test" },
+                cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("'task'", exception.Message);
+    }
+
+    [Fact]
+    public async Task CallToolAsTaskAsync_UnknownResultType_ThrowsMcpException()
+    {
+        await using var client = await CreateMcpClientForServer();
+
+        var exception = await Assert.ThrowsAsync<McpException>(async () =>
+            await client.CallToolAsTaskAsync(
+                new CallToolRequestParams { Name = "unknown-result-type-tool" },
+                TestContext.Current.CancellationToken));
+
+        Assert.Contains("'unknown-kind'", exception.Message);
     }
 
     private static IDictionary<string, JsonElement> CreateArguments(string key, string value)
