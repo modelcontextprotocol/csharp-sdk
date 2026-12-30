@@ -768,6 +768,41 @@ public class StreamableHttpServerConformanceTests(ITestOutputHelper outputHelper
     }
 
     [Fact]
+    public async Task CancelledNotification_CompletesOriginalPostWithoutHanging()
+    {
+        await StartAsync();
+
+        await CallInitializeAndValidateAsync();
+
+        var callRequest = CallTool("long-running");
+        using var callDocument = JsonDocument.Parse(callRequest);
+        var requestId = callDocument.RootElement.GetProperty("id").GetInt64();
+
+        using var callResponse = await HttpClient.SendAsync(
+            new HttpRequestMessage(HttpMethod.Post, "")
+            {
+                Content = JsonContent(callRequest)
+            },
+            HttpCompletionOption.ResponseHeadersRead,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, callResponse.StatusCode);
+
+        using var cancelResponse = await HttpClient.PostAsync(
+            "",
+            JsonContent($$$"""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":{{{requestId}}}}}"""),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, cancelResponse.StatusCode);
+
+        // Spec: the receiver SHOULD stop processing and not send a response. The Streamable HTTP
+        // POST that carried the cancelled request must still complete so the client is not left
+        // waiting on an SSE stream that never ends.
+        var body = await callResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)
+            .WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("\"result\"", body);
+        Assert.DoesNotContain("\"error\"", body);
+    }
+
+    [Fact]
     public async Task Progress_IsReported_InSameSseResponseAsRpcResponse()
     {
         await StartAsync();

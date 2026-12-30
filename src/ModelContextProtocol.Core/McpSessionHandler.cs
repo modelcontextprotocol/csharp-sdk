@@ -345,6 +345,14 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                     }
                     finally
                     {
+                        // A cancelled Streamable HTTP request must not send a JSON-RPC response, but the
+                        // POST handler waits until that response stream completes. Close it here so the
+                        // original POST cannot hang after notifications/cancelled.
+                        if (message is JsonRpcRequest { Context.RelatedTransport: StreamableHttpPostTransport postTransport })
+                        {
+                            postTransport.CompleteResponseStream();
+                        }
+
                         if (messageWithId is not null)
                         {
                             // Only remove the entry registered above, never one belonging to another message with the same ID.
