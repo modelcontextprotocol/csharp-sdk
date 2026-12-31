@@ -118,7 +118,11 @@ public static class McpSkillsBuilderExtensions
         var materialized = packages.ToArray();
         McpServerSkillPackage.ValidatePackages(materialized, nameof(packages));
         builder.WithSkills(materialized.Select(package => package.Skill));
-        builder.WithResources(materialized.SelectMany(package => package.Resources));
+        foreach (var resource in materialized.SelectMany(package => package.Resources))
+        {
+            builder.Services.AddSingleton(resource);
+        }
+
         return builder;
     }
 
