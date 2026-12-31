@@ -1616,6 +1616,24 @@ public class AuthTests : OAuthTestBase
     }
 
     [Fact]
+    public async Task CannotAuthenticate_WhenAuthorizationServerMetadataHasRelativeAuthorizationEndpoint()
+    {
+        // Reading Uri.Scheme throws InvalidOperationException for a relative URI, which the generic fetch-error handler
+        // would swallow before trying the next well-known endpoint. Fail like the other metadata validation instead.
+        // No leading '/': on Linux and macOS, .NET reads "/authorize" as the absolute URI file:///authorize.
+        TestOAuthServer.MetadataAuthorizationEndpointOverride = "authorize";
+
+        await using var app = await StartMcpServerAsync();
+        await using var transport = CreateOAuthTransport();
+
+        var ex = await Assert.ThrowsAsync<McpException>(() => TestMcpClient.CreateAsync(
+            transport, loggerFactory: LoggerFactory, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("must be an absolute URI", ex.Message);
+        Assert.Single(TestOAuthServer.MetadataRequests);
+    }
+
+    [Fact]
     public async Task CanAuthenticate_WhenAuthorizationResponseIssuerMatches()
     {
         TestOAuthServer.AuthorizationResponseIssParameterSupported = true;
