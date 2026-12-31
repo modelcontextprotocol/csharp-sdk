@@ -2689,4 +2689,80 @@ public class AuthTests : OAuthTestBase
 
         Assert.Equal("mcp:tools", TestOAuthServer.LastRegistrationScope);
     }
+
+    [Theory]
+    [InlineData(new[] { "none" }, "none")]
+    [InlineData(new[] { "client_secret_basic" }, "client_secret_basic")]
+    [InlineData(new[] { "private_key_jwt", "client_secret_basic", "none" }, "client_secret_basic")]
+    [InlineData(new[] { "client_secret_basic", "client_secret_post" }, "client_secret_post")]
+    [InlineData(null, "client_secret_post")]
+    public async Task DynamicClientRegistration_NegotiatesTokenEndpointAuthMethodFromMetadata(
+        string[]? supportedMethods,
+        string expectedMethod)
+    {
+        TestOAuthServer.TokenEndpointAuthMethodsSupported = supportedMethods?.ToList();
+        await using var app = await StartMcpServerAsync();
+
+        await using var transport = new HttpClientTransport(new()
+        {
+            Endpoint = new(McpServerUrl),
+            OAuth = new ClientOAuthOptions()
+            {
+                RedirectUri = new Uri("http://localhost:1179/callback"),
+                AuthorizationCallbackHandler = HandleAuthorizationUrlAsync,
+            },
+        }, HttpClient, LoggerFactory);
+
+        await using var client = await TestMcpClient.CreateAsync(
+            transport, loggerFactory: LoggerFactory, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedMethod, TestOAuthServer.LastDcrTokenEndpointAuthMethod);
+    }
+
+    [Fact]
+    public async Task DynamicClientRegistration_UsesNegotiatedAuthMethod_WhenOmittedFromDcrResponse()
+    {
+        TestOAuthServer.TokenEndpointAuthMethodsSupported = ["client_secret_basic", "none"];
+        TestOAuthServer.OmitTokenEndpointAuthMethodInDcrResponse = true;
+        await using var app = await StartMcpServerAsync();
+
+        await using var transport = new HttpClientTransport(new()
+        {
+            Endpoint = new(McpServerUrl),
+            OAuth = new ClientOAuthOptions()
+            {
+                RedirectUri = new Uri("http://localhost:1179/callback"),
+                AuthorizationCallbackHandler = HandleAuthorizationUrlAsync,
+            },
+        }, HttpClient, LoggerFactory);
+
+        await using var client = await TestMcpClient.CreateAsync(
+            transport, loggerFactory: LoggerFactory, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("client_secret_basic", TestOAuthServer.LastDcrTokenEndpointAuthMethod);
+    }
+
+    [Fact]
+    public async Task DynamicClientRegistration_Fails_WhenServerAdvertisesNoSupportedTokenEndpointAuthMethod()
+    {
+        TestOAuthServer.TokenEndpointAuthMethodsSupported = ["private_key_jwt"];
+        await using var app = await StartMcpServerAsync();
+
+        await using var transport = new HttpClientTransport(new()
+        {
+            Endpoint = new(McpServerUrl),
+            OAuth = new ClientOAuthOptions()
+            {
+                RedirectUri = new Uri("http://localhost:1179/callback"),
+                AuthorizationCallbackHandler = HandleAuthorizationUrlAsync,
+            },
+        }, HttpClient, LoggerFactory);
+
+        var ex = await Assert.ThrowsAsync<McpException>(() => TestMcpClient.CreateAsync(
+            transport, loggerFactory: LoggerFactory, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("token endpoint authentication method", ex.Message);
+        Assert.Null(TestOAuthServer.LastDcrTokenEndpointAuthMethod);
+        Assert.Equal(0, TestOAuthServer.AuthorizationRequestCount);
+    }
 }
