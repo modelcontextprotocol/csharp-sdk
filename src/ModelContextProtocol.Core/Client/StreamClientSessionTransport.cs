@@ -15,6 +15,7 @@ internal class StreamClientSessionTransport : TransportBase
     private readonly TextReader _serverOutput;
     private readonly Stream _serverInputStream;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly CancellationTokenSource _closeInputCts = new();
     private readonly CancellationTokenSource _shutdownCts = new();
     private Task? _readTask;
 
@@ -80,19 +81,49 @@ internal class StreamClientSessionTransport : TransportBase
         using var _ = await _sendLock.LockAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_closeInputCts.IsCancellationRequested)
+            {
+                throw new IOException("The server's input has been closed.");
+            }
+
+            using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closeInputCts.Token);
             var json = JsonSerializer.SerializeToUtf8Bytes(message, McpJsonUtilities.JsonContext.Default.JsonRpcMessage);
-            await _serverInputStream.WriteAsync(json, cancellationToken).ConfigureAwait(false);
-            await _serverInputStream.WriteAsync(s_newlineBytes, cancellationToken).ConfigureAwait(false);
-            await _serverInputStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await _serverInputStream.WriteAsync(json, writeCts.Token).ConfigureAwait(false);
+            await _serverInputStream.WriteAsync(s_newlineBytes, writeCts.Token).ConfigureAwait(false);
+            await _serverInputStream.FlushAsync(writeCts.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            // The write was cancelled through the linked token, which means nothing to the caller.
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
         catch (Exception ex)
         {
             LogTransportSendFailed(Name, id, ex);
             throw new IOException("Failed to send message.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Closes the server's input once no send is writing to it. A send in progress is cancelled, and one that starts
+    /// after this fails without writing.
+    /// </summary>
+    /// <remarks>
+    /// The input is never disposed under a write. On Unix, that hangs a first write that is still creating the pipe's
+    /// socket forever (dotnet/runtime#139352, which will not be fixed in .NET 10 or 11). A write that cancellation
+    /// cannot stop, as on .NET Framework, ends only when the server does, so the shutdown must not wait for this task.
+    /// </remarks>
+    private protected async Task CloseServerInputAsync()
+    {
+        try
+        {
+            await _closeInputCts.CancelAsync().ConfigureAwait(false);
+            using var _ = await _sendLock.LockAsync().ConfigureAwait(false);
+            _serverInputStream.Dispose();
+        }
+        catch (Exception ex)
+        {
+            LogStandardInputCloseFailed(Name, ex);
         }
     }
 
