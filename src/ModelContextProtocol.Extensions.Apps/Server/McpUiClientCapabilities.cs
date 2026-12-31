@@ -24,4 +24,12 @@ public sealed class McpUiClientCapabilities
     [JsonPropertyName("mimeTypes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? MimeTypes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the capability indicating that the client can render core
+    /// form elicitations using an MCP App.
+    /// </summary>
+    [JsonPropertyName("elicitation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public McpUiElicitationCapability? Elicitation { get; set; }
 }
