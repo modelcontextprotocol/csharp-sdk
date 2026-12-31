@@ -64,7 +64,10 @@ public static class AIContentExtensions
             ChatResponse? chatResponse = updates.ToChatResponse();
             ChatMessage? lastMessage = chatResponse.Messages.LastOrDefault();
 
-            IList<ContentBlock>? contents = lastMessage?.Contents.Select(c => c.ToContentBlock()).ToList();
+            IList<ContentBlock>? contents = lastMessage?.Contents
+                .Where(c => c is not TextReasoningContent)
+                .Select(c => c.ToContentBlock())
+                .ToList();
             if (contents is not { Count: > 0 })
             {
                 (contents ??= []).Add(new TextContentBlock() { Text = "" });

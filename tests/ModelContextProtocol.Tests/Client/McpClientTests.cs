@@ -354,6 +354,49 @@ public class McpClientTests : ClientServerTestBase
         Assert.Contains(messagesList[3].Contents, c => c is TextContent);
     }
 
+    [Theory]
+    [InlineData("Paris", "Paris")]
+    [InlineData(null, "")]
+    public async Task CreateSamplingHandler_ShouldNotReturnReasoningContent(string? answer, string expectedText)
+    {
+        // Arrange
+        var mockChatClient = new Mock<IChatClient>();
+        var requestParams = new CreateMessageRequestParams
+        {
+            Messages =
+            [
+                new SamplingMessage
+                {
+                    Role = Role.User,
+                    Content = [new TextContentBlock { Text = "What is the capital of France?" }]
+                }
+            ],
+            MaxTokens = 100
+        };
+
+        List<ChatResponseUpdate> updates =
+        [
+            new(ChatRole.Assistant, [new TextReasoningContent("The user wants a city name.") { ProtectedData = "c2lnbmF0dXJl" }]),
+        ];
+        if (answer is not null)
+        {
+            updates.Add(new(ChatRole.Assistant, answer));
+        }
+
+        var cancellationToken = CancellationToken.None;
+        mockChatClient
+            .Setup(client => client.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), cancellationToken))
+            .Returns(updates.ToAsyncEnumerable());
+
+        var handler = mockChatClient.Object.CreateSamplingHandler();
+
+        // Act
+        var result = await handler(requestParams, Mock.Of<IProgress<ProgressNotificationValue>>(), cancellationToken);
+
+        // Assert
+        Assert.Equal(expectedText, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
     [Fact]
     public async Task ListToolsAsync_AllToolsReturned()
     {
