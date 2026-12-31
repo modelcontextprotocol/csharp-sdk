@@ -615,3 +615,37 @@ Within filters, you have access to:
 - `context.User` - The current user's `ClaimsPrincipal`.
 - `context.Services` - The request's service provider for resolving authorization services.
 - `context.MatchedPrimitive` - The matched tool/prompt/resource with its metadata including authorization attributes via `context.MatchedPrimitive.Metadata`.
+
+## Client request filters
+
+Clients can wrap the requests they send with `McpClientOptions.RequestFilters` (experimental, `MCPEXP002`). Each `McpClientRequestFilter` receives the next `McpClientSendRequestHandler` and returns a handler that can inspect or change the request, inspect the response, or end the call by throwing. The Files extension is built on them.
+
+- The first filter is outermost. The pipeline is built when the client is created; later additions are ignored.
+- A filter runs once per JSON-RPC exchange, including each retry of a multi round-trip request, so it sees an `input_required` result before the client resolves it.
+- Every round starts from the caller's request, and the outermost filter receives the caller's own object: never change it in place. To change it, pass a copy with cloned parameters to `next` on every round, and give the copy the original `Context`.
+- `Context` is never null when filters exist and is shared by all rounds of one request, so a filter can keep per-request state in `Context.Items`.
+- Filters must be thread-safe. A request a filter sends through `client` passes through the whole pipeline again, so guard against recursion.
+- Connect-time requests (`server/discover`, `initialize`) pass through too, before server capabilities are known: pass on methods you do not handle. A filter's failure of `server/discover` counts as the server's answer: with `ProtocolVersion` unset the client silently falls back to `initialize`; with it set the connection fails.
+- On 2026-07-28 and later sessions the client adds its per-request `_meta` before the filters run; on `initialize`-handshake sessions requests carry no such `_meta`.
+- Notifications and responses to server requests bypass the filters.
+
+```csharp
+#pragma warning disable MCPEXP002
+
+var options = new McpClientOptions();
+options.RequestFilters.Add(next => async (client, request, cancellationToken) =>
+{
+    // Pass through every method this filter does not handle, including connect-time requests.
+    if (request.Method != RequestMethods.ToolsCall)
+    {
+        return await next(client, request, cancellationToken);
+    }
+
+    var stopwatch = Stopwatch.StartNew();
+    var response = await next(client, request, cancellationToken);
+    logger.LogInformation("tools/call round trip took {Elapsed}", stopwatch.Elapsed);
+    return response;
+});
+
+await using var client = await McpClient.CreateAsync(transport, options);
+```

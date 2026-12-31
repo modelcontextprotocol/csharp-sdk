@@ -99,7 +99,7 @@ internal sealed partial class SseClientSessionTransport : TransportBase
 
             if (_logger.IsEnabled(LogLevel.Trace))
             {
-                LogRejectedPostSensitive(Name, messageId, responseBody);
+                LogRejectedPostSensitive(Name, messageId, TraceLogRedaction.FormatText(responseBody));
             }
             else
             {

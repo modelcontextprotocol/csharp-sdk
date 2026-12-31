@@ -48,7 +48,7 @@ public abstract partial class McpClient : McpSession
         var transport = await clientTransport.ConnectAsync(cancellationToken).ConfigureAwait(false);
         var endpointName = clientTransport.Name;
 
-        var clientSession = new McpClientImpl(transport, endpointName, clientOptions, loggerFactory);
+        var clientSession = await CreateSessionAsync(transport, endpointName, clientOptions, loggerFactory).ConfigureAwait(false);
         try
         {
             await clientSession.ConnectAsync(cancellationToken).ConfigureAwait(false);
@@ -77,6 +77,24 @@ public abstract partial class McpClient : McpSession
         }
 
         return clientSession;
+    }
+
+    /// <summary>
+    /// Creates the client over a connected transport, disposing the transport if the options are rejected (for example, a
+    /// null request filter), so that a connected transport, such as a child process, does not outlive the failure.
+    /// </summary>
+    private static async Task<McpClientImpl> CreateSessionAsync(
+        ITransport transport, string endpointName, McpClientOptions? clientOptions, ILoggerFactory? loggerFactory)
+    {
+        try
+        {
+            return new McpClientImpl(transport, endpointName, clientOptions, loggerFactory);
+        }
+        catch
+        {
+            await transport.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>
@@ -120,7 +138,7 @@ public abstract partial class McpClient : McpSession
 
         var transport = await clientTransport.ConnectAsync(cancellationToken).ConfigureAwait(false);
 
-        McpClientImpl clientSession = new(transport, clientTransport.Name, clientOptions, loggerFactory);
+        var clientSession = await CreateSessionAsync(transport, clientTransport.Name, clientOptions, loggerFactory).ConfigureAwait(false);
         clientSession.ResumeSession(resumeOptions);
         
         return clientSession;

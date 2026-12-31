@@ -180,7 +180,7 @@ public abstract partial class TransportBase : ITransport
     {
         if (_logger.IsEnabled(LogLevel.Trace))
         {
-            LogTransportSendingMessageSensitive(Name, JsonSerializer.Serialize(message, McpJsonUtilities.JsonContext.Default.JsonRpcMessage));
+            LogTransportSendingMessageSensitive(Name, TraceLogRedaction.Format(message));
         }
     }
 
@@ -191,19 +191,52 @@ public abstract partial class TransportBase : ITransport
     private protected partial void LogTransportEndOfStream(string endpointName);
 
     [LoggerMessage(Level = LogLevel.Trace, Message = "{EndpointName} transport received message. Message: '{Message}'.")]
-    private protected partial void LogTransportReceivedMessageSensitive(string endpointName, string message);
+    private partial void LogTransportReceivedMessageSensitiveCore(string endpointName, string message);
+
+    /// <summary>
+    /// Logs the text of a received message at Trace level, redacted with <see cref="TraceLogRedaction"/>, if trace logging is enabled.
+    /// </summary>
+    private protected void LogTransportReceivedMessageSensitive(string endpointName, string message)
+    {
+        if (_logger.IsEnabled(LogLevel.Trace))
+        {
+            LogTransportReceivedMessageSensitiveCore(endpointName, TraceLogRedaction.FormatText(message));
+        }
+    }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "{EndpointName} transport received message with ID '{MessageId}'.")]
     private protected partial void LogTransportReceivedMessage(string endpointName, string messageId);
 
     [LoggerMessage(Level = LogLevel.Trace, Message = "{EndpointName} transport received unexpected message. Message: '{Message}'.")]
-    private protected partial void LogTransportMessageParseUnexpectedTypeSensitive(string endpointName, string message);
+    private partial void LogTransportMessageParseUnexpectedTypeSensitiveCore(string endpointName, string message);
+
+    /// <summary>
+    /// Logs the text of an unexpected message at Trace level, redacted with <see cref="TraceLogRedaction"/>, if trace logging is enabled.
+    /// </summary>
+    private protected void LogTransportMessageParseUnexpectedTypeSensitive(string endpointName, string message)
+    {
+        if (_logger.IsEnabled(LogLevel.Trace))
+        {
+            LogTransportMessageParseUnexpectedTypeSensitiveCore(endpointName, TraceLogRedaction.FormatText(message));
+        }
+    }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{EndpointName} transport message parsing failed.")]
     private protected partial void LogTransportMessageParseFailed(string endpointName, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Trace, Message = "{EndpointName} transport message parsing failed. Message: '{Message}'.")]
-    private protected partial void LogTransportMessageParseFailedSensitive(string endpointName, string message, Exception exception);
+    private partial void LogTransportMessageParseFailedSensitiveCore(string endpointName, string message, Exception exception);
+
+    /// <summary>
+    /// Logs the text of a message that failed to parse at Trace level, redacted with <see cref="TraceLogRedaction"/>, if trace logging is enabled.
+    /// </summary>
+    private protected void LogTransportMessageParseFailedSensitive(string endpointName, string message, Exception exception)
+    {
+        if (_logger.IsEnabled(LogLevel.Trace))
+        {
+            LogTransportMessageParseFailedSensitiveCore(endpointName, TraceLogRedaction.FormatText(message), exception);
+        }
+    }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{EndpointName} transport message reading canceled.")]
     private protected partial void LogTransportReadMessagesCancelled(string endpointName);

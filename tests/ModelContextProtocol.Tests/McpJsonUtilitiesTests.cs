@@ -65,6 +65,7 @@ public static class McpJsonUtilitiesTests
         [
             GetContext("ModelContextProtocol.McpJsonUtilities+JsonContext, ModelContextProtocol.Core"),
             GetContext("ModelContextProtocol.Extensions.Apps.McpAppsJsonContext, ModelContextProtocol.Extensions.Apps"),
+            GetContext("ModelContextProtocol.Extensions.Files.McpFilesJsonContext, ModelContextProtocol.Extensions.Files"),
             GetContext("ModelContextProtocol.Extensions.Skills.McpSkillsJsonContext, ModelContextProtocol.Extensions.Skills"),
             GetContext("ModelContextProtocol.Extensions.Tasks.McpTasksJsonContext, ModelContextProtocol.Extensions.Tasks"),
         ];

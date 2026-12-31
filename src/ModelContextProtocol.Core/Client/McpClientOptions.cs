@@ -185,4 +185,28 @@ public sealed class McpClientOptions
         }
     }
 
+    /// <summary>
+    /// Gets the filters that wrap each request the client sends (SEP-3371 client middleware).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The first filter is outermost. Filters run once per JSON-RPC exchange, including each retry of a multi round-trip
+    /// request, so they see an <c>input_required</c> result before the client resolves it. The pipeline is built when the
+    /// client is created; later changes to this list are ignored. Notifications and responses bypass the filters.
+    /// </para>
+    /// <para>
+    /// Every round starts from the caller's request, so a filter that changes the request should pass a copy (with cloned
+    /// parameters) to its next handler, on every round, and give the copy the original <see cref="JsonRpcMessage.Context"/>.
+    /// That context is never <see langword="null"/> and is shared by all rounds of one request, so filters can keep
+    /// per-request state in its <see cref="JsonRpcMessageContext.Items"/>.
+    /// </para>
+    /// <para>
+    /// Filters must be thread-safe. A request a filter sends through the client passes through the whole pipeline again,
+    /// so guard against recursion. Connect-time requests (<c>server/discover</c>, <c>initialize</c>) pass through too,
+    /// before <see cref="McpClient.ServerCapabilities"/> is known; a filter's failure of <c>server/discover</c> counts as
+    /// the server's answer and can make the client fall back to the <c>initialize</c> handshake.
+    /// </para>
+    /// </remarks>
+    [Experimental(Experimentals.Extensibility_DiagnosticId, UrlFormat = Experimentals.Extensibility_Url)]
+    public IList<McpClientRequestFilter> RequestFilters { get; } = [];
 }
