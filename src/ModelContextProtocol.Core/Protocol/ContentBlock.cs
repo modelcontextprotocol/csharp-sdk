@@ -512,6 +512,7 @@ public sealed class ImageContentBlock : ContentBlock
     /// Setting this value will invalidate any cached value of <see cref="DecodedData"/>.
     /// </remarks>
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(Base64Utf8Converter))]
     public required ReadOnlyMemory<byte> Data
     {
         get
@@ -621,6 +622,7 @@ public sealed class AudioContentBlock : ContentBlock
     /// Setting this value will invalidate any cached value of <see cref="DecodedData"/>.
     /// </remarks>
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(Base64Utf8Converter))]
     public required ReadOnlyMemory<byte> Data
     {
         get
