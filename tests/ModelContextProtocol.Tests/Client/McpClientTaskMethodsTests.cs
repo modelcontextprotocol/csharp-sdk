@@ -1,4 +1,4 @@
-﻿using ModelContextProtocol.Extensions.Tasks;
+using ModelContextProtocol.Extensions.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -175,16 +175,81 @@ public class McpClientTaskMethodsTests : ClientServerTestBase
     }
 
     [Fact]
-    public async Task CancelTaskAsync_UnknownTaskId_AcknowledgesIdempotently()
+    public async Task CancelTaskAsync_UnknownTaskId_ThrowsWithInvalidParams()
     {
         await using var client = await CreateMcpClientForServer();
         var ct = TestContext.Current.CancellationToken;
 
-        // SEP-2663 requires servers to always acknowledge tasks/cancel, even when the task is
-        // unknown (e.g., has been garbage collected). The default handler must not throw.
-        var result = await client.CancelTaskAsync("nonexistent-id", ct);
+        // SEP-2663: servers SHOULD return -32602 Invalid params for an unknown taskId on
+        // tasks/cancel (same as the MUST for tasks/get).
+        var ex = await Assert.ThrowsAsync<McpProtocolException>(async () =>
+            await client.CancelTaskAsync("nonexistent-id", ct));
 
-        Assert.NotNull(result);
+        Assert.Contains("Unknown task", ex.Message);
+        Assert.Equal(McpErrorCode.InvalidParams, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CancelTaskAsync_AlreadyTerminal_AcknowledgesIdempotently()
+    {
+        await using var client = await CreateMcpClientForServer();
+        var ct = TestContext.Current.CancellationToken;
+
+        var augmented = await client.CallToolAsTaskAsync(
+            new CallToolRequestParams
+            {
+                Name = "test-tool",
+                Arguments = CreateArguments("input", "test"),
+            }, ct);
+
+        var taskId = augmented.TaskCreated!.TaskId;
+
+        // Drive the task to a terminal state (cancel or let it finish), then cancel again.
+        try
+        {
+            await client.CancelTaskAsync(taskId, ct);
+        }
+        catch (McpProtocolException)
+        {
+            // First cancel can lose a race to completion; wait for a terminal snapshot instead.
+        }
+
+        GetTaskResult? taskResult = null;
+        for (int i = 0; i < 40; i++)
+        {
+            await Task.Delay(50, ct);
+            taskResult = await client.GetTaskAsync(taskId, ct);
+            if (taskResult is CancelledTaskResult or CompletedTaskResult or FailedTaskResult)
+            {
+                break;
+            }
+        }
+
+        Assert.True(taskResult is CancelledTaskResult or CompletedTaskResult or FailedTaskResult);
+
+        // Cancelling an already-finished task must still acknowledge; only unknown ids error.
+        var ack = await client.CancelTaskAsync(taskId, ct);
+        Assert.NotNull(ack);
+    }
+
+    [Fact]
+    public async Task UpdateTaskAsync_UnknownTaskId_ThrowsWithInvalidParams()
+    {
+        await using var client = await CreateMcpClientForServer();
+        var ct = TestContext.Current.CancellationToken;
+
+        var ex = await Assert.ThrowsAsync<McpProtocolException>(async () =>
+            await client.UpdateTaskAsync(new UpdateTaskRequestParams
+            {
+                TaskId = "nonexistent-id",
+                InputResponses = new Dictionary<string, InputResponse>
+                {
+                    ["resp-1"] = new InputResponse { RawValue = JsonElement.Parse("""{"answer":"yes"}""") },
+                },
+            }, ct));
+
+        Assert.Contains("Unknown task", ex.Message);
+        Assert.Equal(McpErrorCode.InvalidParams, ex.ErrorCode);
     }
 
     [Fact]

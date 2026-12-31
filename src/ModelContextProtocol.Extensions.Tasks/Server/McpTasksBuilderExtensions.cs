@@ -353,6 +353,14 @@ public static class McpTasksBuilderExtensions
                     McpJsonUtilities.ProtocolOptions.GetTypeInfo<IDictionary<string, InputResponse>>())
                 ?? new Dictionary<string, InputResponse>();
 
+            // Reject unknown ids with the same -32602 as tasks/get before ResolveInputRequestsAsync
+            // can throw InvalidOperationException (surfaced as a generic -32603).
+            var info = await _store.GetTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+            if (info is null)
+            {
+                throw new McpProtocolException($"Unknown task: '{taskId}'", McpErrorCode.InvalidParams);
+            }
+
             await _store.ResolveInputRequestsAsync(taskId, inputResponses, cancellationToken).ConfigureAwait(false);
 
             return JsonSerializer.SerializeToNode(new UpdateTaskResult(), McpTasksJsonContext.Default.UpdateTaskResult);
@@ -367,12 +375,24 @@ public static class McpTasksBuilderExtensions
             var requestParams = context.Params?.Deserialize(McpTasksJsonContext.Default.CancelTaskRequestParams)
                 ?? throw new McpProtocolException("Missing params for tasks/cancel", McpErrorCode.InvalidParams);
 
-            await _store.SetCancelledAsync(requestParams.TaskId, cancellationToken).ConfigureAwait(false);
+            // SetCancelledAsync returns false both when the task is missing and when it is
+            // already terminal. Only treat the id as unknown when nothing was cancelled, no
+            // in-flight cancellation source remains, and GetTaskAsync also finds nothing.
+            var cancelled = await _store.SetCancelledAsync(requestParams.TaskId, cancellationToken).ConfigureAwait(false);
 
             if (_cancellationSources.TryRemove(requestParams.TaskId, out var cts))
             {
                 cts.Cancel();
                 cts.Dispose();
+            }
+            else if (!cancelled)
+            {
+                // No transition and no in-flight source: distinguish missing vs already-terminal.
+                var info = await _store.GetTaskAsync(requestParams.TaskId, cancellationToken).ConfigureAwait(false);
+                if (info is null)
+                {
+                    throw new McpProtocolException($"Unknown task: '{requestParams.TaskId}'", McpErrorCode.InvalidParams);
+                }
             }
 
             return JsonSerializer.SerializeToNode(new CancelTaskResult(), McpTasksJsonContext.Default.CancelTaskResult);
