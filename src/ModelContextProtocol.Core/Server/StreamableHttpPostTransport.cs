@@ -178,9 +178,7 @@ internal sealed partial class StreamableHttpPostTransport(
             // Complete the response if this is the final message.
             if ((message is JsonRpcResponse or JsonRpcError) && ((JsonRpcMessageWithId)message).Id == _pendingRequest)
             {
-                _finalResponseMessageSent = true;
-                _httpResponseTcs.TrySetResult(true);
-                _storeStreamTcs?.TrySetResult(true);
+                CompleteResponseStream();
             }
         }
     }
@@ -261,6 +259,20 @@ internal sealed partial class StreamableHttpPostTransport(
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Completes the POST SSE stream when the request ends without a JSON-RPC response.
+    /// </summary>
+    /// <remarks>
+    /// Used when a request is cancelled: the protocol says the receiver should not send a response,
+    /// but Streamable HTTP still has to close the POST stream or the client waits forever.
+    /// </remarks>
+    internal void CompleteResponseStream()
+    {
+        _finalResponseMessageSent = true;
+        _httpResponseTcs.TrySetResult(true);
+        _storeStreamTcs?.TrySetResult(true);
     }
 
     public async ValueTask DisposeAsync()
