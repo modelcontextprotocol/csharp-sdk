@@ -96,4 +96,19 @@ public class McpServerSkillsDefaultsTests : ClientServerTestBase
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await client.ListSkillsAsync(new ListSkillsRequestParams(), cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await client.GetSkillAsync("skill://alpha/SKILL.md", cancellationToken: TestContext.Current.CancellationToken));
     }
+
+    [Theory]
+    [InlineData("never-issued")]
+    [InlineData("")]
+    public async Task SkillsList_WithDefaultHandler_AndUnknownCursor_ReturnsInvalidParams(string cursor)
+    {
+        await using McpClient client = await CreateMcpClientForServer();
+
+        var exception = await Assert.ThrowsAsync<McpProtocolException>(
+            async () => await client.ListSkillsAsync(
+                new ListSkillsRequestParams { Cursor = cursor },
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal(McpErrorCode.InvalidParams, exception.ErrorCode);
+    }
 }

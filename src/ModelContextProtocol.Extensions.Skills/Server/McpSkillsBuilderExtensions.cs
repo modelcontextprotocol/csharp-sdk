@@ -248,6 +248,11 @@ public static class McpSkillsBuilderExtensions
             RequestContext<ListSkillsRequestParams> context, CancellationToken cancellationToken)
         {
             var handler = _skillsOptions.ListSkillsHandler;
+            if (handler is null && context.Params?.Cursor is { } cursor)
+            {
+                throw new McpProtocolException($"Invalid cursor: '{cursor}'.", McpErrorCode.InvalidParams);
+            }
+
             var page = handler is not null ?
                 await handler(context, cancellationToken).ConfigureAwait(false) :
                 new ListSkillsResult();
