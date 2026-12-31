@@ -41,20 +41,25 @@ internal sealed class SseEventWriter : IDisposable
     /// <returns>A task representing the asynchronous write operation.</returns>
     public async ValueTask WriteAsync<T>(SseItem<T> item, Action<SseItem<T>, IBufferWriter<byte>> itemFormatter, CancellationToken cancellationToken = default)
     {
-        itemFormatter(item, _userDataBufferWriter);
+        try
+        {
+            itemFormatter(item, _userDataBufferWriter);
 
-        FormatSseEvent(
-            _bufferWriter,
-            eventType: item.EventType,
-            data: _userDataBufferWriter.WrittenMemory.Span,
-            eventId: item.EventId,
-            reconnectionInterval: item.ReconnectionInterval);
+            FormatSseEvent(
+                _bufferWriter,
+                eventType: item.EventType,
+                data: _userDataBufferWriter.WrittenMemory.Span,
+                eventId: item.EventId,
+                reconnectionInterval: item.ReconnectionInterval);
 
-        await _destination.WriteAsync(_bufferWriter.WrittenMemory, cancellationToken).ConfigureAwait(false);
-        await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
-
-        _userDataBufferWriter.Reset();
-        _bufferWriter.Reset();
+            await _destination.WriteAsync(_bufferWriter.WrittenMemory, cancellationToken).ConfigureAwait(false);
+            await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _userDataBufferWriter.Reset();
+            _bufferWriter.Reset();
+        }
     }
 
     private static void FormatSseEvent(
