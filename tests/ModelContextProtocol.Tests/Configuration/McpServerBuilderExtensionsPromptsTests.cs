@@ -337,7 +337,8 @@ public partial class McpServerBuilderExtensionsPromptsTests : ClientServerTestBa
             "returns_chat_messages",
             cancellationToken: TestContext.Current.CancellationToken));
 
-        Assert.Equal(McpErrorCode.InternalError, e.ErrorCode);
+        Assert.Equal(McpErrorCode.InvalidParams, e.ErrorCode);
+        Assert.Contains("'message'", e.Message);
     }
 
     [Fact]
