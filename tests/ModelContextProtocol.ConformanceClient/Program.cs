@@ -145,6 +145,24 @@ else if (scenario == "auth/enterprise-managed-authorization")
         consoleLoggerFactory,
         ownsHttpClient: true);
 }
+else if (scenario == "auth/wif-jwt-bearer")
+{
+    var context = parsedConformanceContext
+        ?? throw new InvalidOperationException($"Scenario '{scenario}' requires MCP_CONFORMANCE_CONTEXT.");
+    var accessToken = await ConformanceOAuthHelpers.AcquireWorkloadIdentityTokenAsync(
+        endpointUri,
+        context,
+        CancellationToken.None);
+    clientTransport = new HttpClientTransport(
+        new()
+        {
+            Endpoint = endpointUri,
+            TransportMode = HttpTransportMode.StreamableHttp,
+        },
+        ConformanceOAuthHelpers.CreateBearerHttpClient(accessToken),
+        consoleLoggerFactory,
+        ownsHttpClient: true);
+}
 else
 {
     clientTransport = new HttpClientTransport(new()
@@ -238,6 +256,7 @@ try
         case "auth/client-credentials-basic":
         case "auth/client-credentials-jwt":
         case "auth/enterprise-managed-authorization":
+        case "auth/wif-jwt-bearer":
         {
             await mcpClient.ListToolsAsync();
             break;
