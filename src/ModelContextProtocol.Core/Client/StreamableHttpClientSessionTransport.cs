@@ -485,6 +485,9 @@ internal sealed partial class StreamableHttpClientSessionTransport : TransportBa
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException)
         {
+            // Depending on the HttpMessageHandler, canceling the read can also surface as one of these exceptions.
+            cancellationToken.ThrowIfCancellationRequested();
+
             state.StreamEndedTimestamp = Stopwatch.GetTimestamp();
             return new() { IsNetworkError = true };
         }

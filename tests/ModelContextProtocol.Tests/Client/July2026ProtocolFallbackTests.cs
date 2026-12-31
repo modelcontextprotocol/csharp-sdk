@@ -628,6 +628,53 @@ public class July2026ProtocolFallbackTests(ITestOutputHelper testOutputHelper) :
         Assert.Equal(McpProtocolVersions.November2025ProtocolVersion, client.NegotiatedProtocolVersion);
     }
 
+    [Theory]
+    [InlineData(HttpTransportMode.StreamableHttp)]
+    [InlineData(HttpTransportMode.AutoDetect)]
+    public async Task Client_OnProbeTimeoutReportedAsIOException_FallsBackTo_Initialize(HttpTransportMode transportMode)
+    {
+        // https://github.com/modelcontextprotocol/csharp-sdk/issues/2145: some handlers, for example the one of
+        // Microsoft.AspNetCore.TestHost, can end a canceled read of the response body with an IOException. The
+        // client must recognize it as the probe timeout instead of a network error, and fall back.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TestConstants.DefaultTimeout);
+        var ct = deadline.Token;
+        var initializeReceived = false;
+        var initializeHandshakeServer = CreateProbeRejectingServer(
+            HttpStatusCode.NotFound, "Invalid session ID", () => initializeReceived = true);
+
+        using var probeResponseBody = new CanceledReadThrowsIOExceptionStream();
+        using var mockHttpHandler = new MockHttpHandler();
+        using var httpClient = new HttpClient(mockHttpHandler);
+        mockHttpHandler.RequestHandler = async request =>
+        {
+            if (request.Method == HttpMethod.Post &&
+                (await request.Content!.ReadAsStringAsync()).Contains($"\"{RequestMethods.ServerDiscover}\""))
+            {
+                var content = new StreamContent(probeResponseBody);
+                content.Headers.ContentType = new("text/event-stream");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            }
+
+            return await initializeHandshakeServer(request);
+        };
+
+        await using var transport = CreateTransport(httpClient, transportMode);
+        var timeProvider = new FakeTimeProvider();
+        var probeBudget = TimeSpan.FromSeconds(5);
+        var connecting = McpClient.CreateAsync(transport, new McpClientOptions
+        {
+            TimeProvider = timeProvider,
+            DiscoverProbeTimeout = probeBudget,
+        }, loggerFactory: LoggerFactory, cancellationToken: ct);
+        await probeResponseBody.ReadStarted.Task.WaitAsync(ct);
+        timeProvider.Advance(probeBudget);
+        await using var client = await connecting.WaitAsync(ct);
+
+        Assert.True(initializeReceived);
+        Assert.Equal(McpProtocolVersions.November2025ProtocolVersion, client.NegotiatedProtocolVersion);
+    }
+
     private HttpClientTransport CreateTransport(HttpClient httpClient, HttpTransportMode transportMode)
         => new(new HttpClientTransportOptions
         {
@@ -727,6 +774,39 @@ public class July2026ProtocolFallbackTests(ITestOutputHelper testOutputHelper) :
 
     private static HttpResponseMessage EmptyResponse(HttpStatusCode status)
         => new(status) { Content = new StringContent(string.Empty) };
+
+    /// <summary>
+    /// Response body that never sends anything and ends a canceled read with an <see cref="IOException"/>.
+    /// </summary>
+    private sealed class CanceledReadThrowsIOExceptionStream : Stream
+    {
+        public TaskCompletionSource<bool> ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ReadStarted.TrySetResult(true);
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            throw new IOException("The client aborted the request.");
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 
     /// <summary>
     /// Minimal in-memory transport that simulates an initialize-handshake server: rejects
