@@ -264,6 +264,9 @@ public static class McpTasksBuilderExtensions
                     return;
                 }
 
+                // The nested result never reaches Core's handler wrapper, which stamps resultType on ordinary
+                // results. Tasks only run on 2026-07-28 or later, where the field is required.
+                augmented.Result!.ResultType ??= "complete";
                 var resultJson = JsonSerializer.SerializeToElement(augmented.Result!, McpJsonUtilities.ProtocolOptions.GetTypeInfo<CallToolResult>());
                 await _store.SetCompletedAsync(taskId, resultJson).ConfigureAwait(false);
             }
@@ -294,6 +297,7 @@ public static class McpTasksBuilderExtensions
                 // matching Core's BuildInitialCallToolFilter behavior.
                 var errorResult = new CallToolResult
                 {
+                    ResultType = "complete",
                     IsError = true,
                     Content = [new TextContentBlock
                     {
