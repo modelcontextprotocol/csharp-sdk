@@ -487,7 +487,7 @@ internal sealed partial class ClientOAuthProvider : McpHttpClient
         _clientCredentialsAuthorizationServer = selectedAuthServer.OriginalString;
 
         // Determine the token endpoint auth method from server metadata if not already set by DCR.
-        _tokenEndpointAuthMethod ??= authServerMetadata.TokenEndpointAuthMethodsSupported?.FirstOrDefault();
+        _tokenEndpointAuthMethod ??= SelectSupportedTokenEndpointAuthMethod(authServerMetadata.TokenEndpointAuthMethodsSupported);
 
         // Enable silent refresh only after client registration is ready.
         // A successful cold-start refresh initializes this state before its early return.
@@ -954,13 +954,14 @@ internal sealed partial class ClientOAuthProvider : McpHttpClient
 
         LogPerformingDynamicClientRegistration(authServerMetadata.RegistrationEndpoint);
 
+        var negotiatedAuthMethod = SelectSupportedTokenEndpointAuthMethod(authServerMetadata.TokenEndpointAuthMethodsSupported);
         var dcrApplicationType = ResolveApplicationType(_dcrConfiguredApplicationType, _redirectUri);
         var registrationRequest = new DynamicClientRegistrationRequest
         {
             RedirectUris = [_redirectUri.ToString()],
             GrantTypes = ["authorization_code", "refresh_token"],
             ResponseTypes = ["code"],
-            TokenEndpointAuthMethod = "client_secret_post",
+            TokenEndpointAuthMethod = negotiatedAuthMethod,
             ClientName = _dcrClientName,
             ClientUri = _dcrClientUri?.ToString(),
             Scope = ComputeEffectiveScope(protectedResourceMetadata, authServerMetadata),
@@ -1009,10 +1010,9 @@ internal sealed partial class ClientOAuthProvider : McpHttpClient
             _clientSecret = registrationResponse.ClientSecret;
         }
 
-        if (!string.IsNullOrEmpty(registrationResponse.TokenEndpointAuthMethod))
-        {
-            _tokenEndpointAuthMethod = registrationResponse.TokenEndpointAuthMethod;
-        }
+        _tokenEndpointAuthMethod = !string.IsNullOrEmpty(registrationResponse.TokenEndpointAuthMethod)
+            ? registrationResponse.TokenEndpointAuthMethod
+            : negotiatedAuthMethod;
 
         LogDynamicClientRegistrationSuccessful(_clientId!);
 
@@ -1020,6 +1020,35 @@ internal sealed partial class ClientOAuthProvider : McpHttpClient
         {
             await _dcrResponseDelegate(registrationResponse, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private static string SelectSupportedTokenEndpointAuthMethod(IReadOnlyList<string>? supportedMethods)
+    {
+        if (supportedMethods is null or { Count: 0 })
+        {
+            return "client_secret_post";
+        }
+
+        // Preserve existing client_secret_post behavior when supported by the authorization server.
+        if (supportedMethods.Contains("client_secret_post", StringComparer.Ordinal))
+        {
+            return "client_secret_post";
+        }
+
+        if (supportedMethods.Contains("client_secret_basic", StringComparer.Ordinal))
+        {
+            return "client_secret_basic";
+        }
+
+        if (supportedMethods.Contains("none", StringComparer.Ordinal))
+        {
+            return "none";
+        }
+
+        throw new McpException(
+            $"Failed to handle unauthorized response with 'Bearer' scheme. " +
+            $"Authorization server does not advertise a supported token endpoint authentication method. " +
+            $"Advertised methods: {string.Join(", ", supportedMethods)}.");
     }
 
     private static string ResolveApplicationType(string? configuredApplicationType, Uri redirectUri)

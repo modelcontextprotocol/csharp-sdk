@@ -155,6 +155,15 @@ public sealed class Program
     /// <summary>Gets the number of authorization-code token exchange requests received.</summary>
     public int AuthorizationCodeTokenRequestCount => Volatile.Read(ref _authorizationCodeTokenRequestCount);
 
+    /// <summary>Gets or sets the <c>token_endpoint_auth_methods_supported</c> advertised in server metadata.</summary>
+    public List<string>? TokenEndpointAuthMethodsSupported { get; set; } = ["client_secret_post"];
+
+    /// <summary>Gets or sets whether DCR responses omit <c>token_endpoint_auth_method</c>.</summary>
+    public bool OmitTokenEndpointAuthMethodInDcrResponse { get; set; }
+
+    /// <summary>Gets the <c>token_endpoint_auth_method</c> field from the most recent Dynamic Client Registration request.</summary>
+    public string? LastDcrTokenEndpointAuthMethod { get; private set; }
+
     /// <summary>Gets the <c>scope</c> field from the most recent Dynamic Client Registration request.</summary>
     public string? LastRegistrationScope { get; private set; }
 
@@ -290,7 +299,7 @@ public sealed class Program
                 ScopesSupported = IncludeOfflineAccessInMetadata
                     ? ["openid", "profile", "email", "mcp:tools", "offline_access"]
                     : ["openid", "profile", "email", "mcp:tools"],
-                TokenEndpointAuthMethodsSupported = ["client_secret_post"],
+                TokenEndpointAuthMethodsSupported = TokenEndpointAuthMethodsSupported,
                 ClaimsSupported = ["sub", "iss", "name", "email", "aud"],
                 CodeChallengeMethodsSupported = MetadataPathsWithoutPkceSupport.Contains(context.Request.Path)
                     ? null
@@ -733,6 +742,18 @@ public sealed class Program
 
             LastRegistrationScope = registrationRequest.Scope;
             LastApplicationType = registrationRequest.ApplicationType;
+            LastDcrTokenEndpointAuthMethod = registrationRequest.TokenEndpointAuthMethod;
+
+            var requestedAuthMethod = registrationRequest.TokenEndpointAuthMethod ?? "client_secret_post";
+            if (TokenEndpointAuthMethodsSupported is { Count: > 0 } &&
+                !TokenEndpointAuthMethodsSupported.Contains(requestedAuthMethod, StringComparer.Ordinal))
+            {
+                return Results.BadRequest(new OAuthErrorResponse
+                {
+                    Error = "invalid_client_metadata",
+                    ErrorDescription = $"Unsupported token_endpoint_auth_method: {requestedAuthMethod}"
+                });
+            }
 
             // Validate redirect URIs are provided
             if (registrationRequest.RedirectUris.Count == 0)
@@ -760,14 +781,15 @@ public sealed class Program
 
             // Generate client credentials
             var clientId = $"dyn-{Guid.NewGuid():N}";
-            var clientSecret = GenerateRandomToken();
+            var requiresClientSecret = !string.Equals(requestedAuthMethod, "none", StringComparison.Ordinal);
+            var clientSecret = requiresClientSecret ? GenerateRandomToken() : null;
             var issuedAt = DateTimeOffset.UtcNow;
 
             // Store the registered client
             _clients[clientId] = new ClientInfo
             {
                 ClientId = clientId,
-                RequiresClientSecret = true,
+                RequiresClientSecret = requiresClientSecret,
                 ClientSecret = clientSecret,
                 RedirectUris = registrationRequest.RedirectUris,
             };
@@ -780,7 +802,7 @@ public sealed class Program
                 RedirectUris = registrationRequest.RedirectUris,
                 GrantTypes = ["authorization_code", "refresh_token"],
                 ResponseTypes = ["code"],
-                TokenEndpointAuthMethod = "client_secret_post",
+                TokenEndpointAuthMethod = OmitTokenEndpointAuthMethodInDcrResponse ? null : requestedAuthMethod,
             };
 
             return Results.Ok(registrationResponse);
@@ -818,8 +840,28 @@ public sealed class Program
     /// <returns>The client info if authentication succeeds, null otherwise.</returns>
     private ClientInfo? AuthenticateClient(HttpContext context, IFormCollection form)
     {
-        var clientId = form["client_id"].ToString();
-        var clientSecret = form["client_secret"].ToString();
+        string clientId;
+        string clientSecret;
+
+        var authHeader = context.Request.Headers.Authorization.ToString();
+        if (authHeader.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+        {
+            var encoded = authHeader["Basic ".Length..].Trim();
+            var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(encoded));
+            var colonIndex = decoded.IndexOf(':');
+            if (colonIndex < 0)
+            {
+                return null;
+            }
+
+            clientId = Uri.UnescapeDataString(decoded[..colonIndex]);
+            clientSecret = Uri.UnescapeDataString(decoded[(colonIndex + 1)..]);
+        }
+        else
+        {
+            clientId = form["client_id"].ToString();
+            clientSecret = form["client_secret"].ToString();
+        }
 
         if (string.IsNullOrEmpty(clientId) || !_clients.TryGetValue(clientId, out var client))
         {
