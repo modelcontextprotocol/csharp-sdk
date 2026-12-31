@@ -2,6 +2,7 @@ using Microsoft.Extensions.AI;
 using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -132,9 +133,13 @@ public static partial class McpJsonUtilities
     // Keep in sync with CreateDefaultOptions above. Like ProtocolOptions, property names are matched
     // case-sensitively: these contracts deserialize protocol messages, whose property names are defined
     // by the MCP and JSON-RPC specifications, and must agree with the JSON-RPC envelope converter.
+    // System.Text.Json has no built-in BigInteger support and would otherwise serialize its public properties instead
+    // of its value. Registering the converter here also adds it to DefaultOptions and ProtocolOptions, which copy
+    // these options.
     [JsonSourceGenerationOptions(JsonSerializerDefaults.Web,
         NumberHandling = JsonNumberHandling.AllowReadingFromString,
-        PropertyNameCaseInsensitive = false)]
+        PropertyNameCaseInsensitive = false,
+        Converters = [typeof(BigIntegerJsonConverter)])]
 
     // JSON-RPC
     [JsonSerializable(typeof(JsonRpcMessage))]
@@ -274,6 +279,8 @@ public static partial class McpJsonUtilities
     [JsonSerializable(typeof(double?))]
     [JsonSerializable(typeof(decimal))]
     [JsonSerializable(typeof(decimal?))]
+    [JsonSerializable(typeof(BigInteger))]
+    [JsonSerializable(typeof(BigInteger?))]
     [JsonSerializable(typeof(Guid))]
     [JsonSerializable(typeof(Guid?))]
     [JsonSerializable(typeof(Uri))]

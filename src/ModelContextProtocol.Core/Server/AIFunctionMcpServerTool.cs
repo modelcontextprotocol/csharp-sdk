@@ -92,7 +92,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             Description = options?.Description,
             MarshalResult = static (result, _, cancellationToken) => new ValueTask<object?>(result),
             SerializerOptions = options?.SerializerOptions ?? McpJsonUtilities.DefaultOptions,
-            JsonSchemaCreateOptions = options?.SchemaCreateOptions,
+            JsonSchemaCreateOptions = BigIntegerJsonConverter.AddSchemaTransform(options?.SchemaCreateOptions),
             ConfigureParameterBinding = pi =>
             {
                 if (RequestServiceProvider<CallToolRequestParams>.IsAugmentedWith(pi.ParameterType) ||
@@ -217,7 +217,7 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
             {
                 newOptions.OutputSchema ??= AIJsonUtilities.CreateJsonSchema(outputSchemaType,
                     serializerOptions: newOptions.SerializerOptions ?? McpJsonUtilities.DefaultOptions,
-                    inferenceOptions: newOptions.SchemaCreateOptions);
+                    inferenceOptions: BigIntegerJsonConverter.AddSchemaTransform(newOptions.SchemaCreateOptions));
             }
         }
 
