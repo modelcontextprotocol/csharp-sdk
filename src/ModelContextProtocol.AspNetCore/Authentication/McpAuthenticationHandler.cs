@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -193,15 +194,44 @@ public partial class McpAuthenticationHandler : AuthenticationHandler<McpAuthent
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync() => AuthenticateResult.NoResult();
 
     /// <inheritdoc />
-    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
     {
         // Get the absolute URI for the resource metadata
         string rawPrmDocumentUri = GetAbsoluteResourceMetadataUri();
 
         // Add the WWW-Authenticate header with Bearer scheme and resource metadata
         string headerValue = $"Bearer resource_metadata=\"{rawPrmDocumentUri}\"";
+        if (await IsBearerTokenRejectedAsync())
+        {
+            // Lets clients tell a token that needs to be refreshed apart from a request that had no token (RFC 6750, Section 3.1).
+            headerValue += ", error=\"invalid_token\"";
+        }
+
         Response.Headers.Append(HeaderNames.WWWAuthenticate, headerValue);
-        return base.HandleChallengeAsync(properties);
+        await base.HandleChallengeAsync(properties);
+    }
+
+    private async Task<bool> IsBearerTokenRejectedAsync()
+    {
+        if (!Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // ForwardAuthenticate is "Bearer" by default, but that scheme might not be registered if this handler is only used for
+        // challenges. Fall back to the default scheme rather than letting AuthenticateAsync throw.
+        var schemes = Context.RequestServices.GetRequiredService<IAuthenticationSchemeProvider>();
+        var scheme = ResolveTarget(Options.ForwardAuthenticate) is string target ? await schemes.GetSchemeAsync(target) : null;
+        scheme ??= await schemes.GetDefaultAuthenticateSchemeAsync();
+
+        if (scheme is null || scheme.Name == Scheme.Name)
+        {
+            return false;
+        }
+
+        // Handlers cache their result, so this doesn't validate the token again if the request was already authenticated.
+        var result = await Context.AuthenticateAsync(scheme.Name);
+        return result.Failure is not null;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Resource metadata request host did not match configured host '{ConfiguredHost}'.")]

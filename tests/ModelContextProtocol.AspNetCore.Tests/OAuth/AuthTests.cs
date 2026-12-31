@@ -687,6 +687,34 @@ public class AuthTests : OAuthTestBase
             transport, loggerFactory: LoggerFactory, cancellationToken: TestContext.Current.CancellationToken));
     }
 
+    [Theory]
+    [InlineData("not-a-valid-jwt", "invalid_token")]
+    [InlineData(null, null)]
+    public async Task UnauthorizedResponse_IncludesInvalidTokenError_OnlyWhenTokenIsRejected(string? token, string? expectedError)
+    {
+        await using var app = await StartMcpServerAsync();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, McpServerUrl);
+        if (token is not null)
+        {
+            request.Headers.Authorization = new("Bearer", token);
+        }
+
+        using var response = await HttpClient.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var parameter = Assert.Single(response.Headers.WwwAuthenticate).Parameter;
+        Assert.Contains("resource_metadata=", parameter);
+        if (expectedError is null)
+        {
+            Assert.DoesNotContain("error=", parameter);
+        }
+        else
+        {
+            Assert.Contains($"error=\"{expectedError}\"", parameter);
+        }
+    }
+
     [Fact]
     public async Task CanAuthenticate_WithoutResourceInWwwAuthenticateHeader()
     {
