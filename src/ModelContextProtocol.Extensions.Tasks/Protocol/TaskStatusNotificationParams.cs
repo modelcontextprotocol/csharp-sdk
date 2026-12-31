@@ -91,6 +91,8 @@ public abstract class TaskStatusNotificationParams : NotificationParams
     /// </summary>
     internal sealed class Converter : JsonConverter<TaskStatusNotificationParams>
     {
+        private static readonly TimeSpanMillisecondsConverter s_timeToLiveConverter = new();
+
         public override TaskStatusNotificationParams? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.StartObject)
@@ -103,7 +105,7 @@ public abstract class TaskStatusNotificationParams : NotificationParams
             string? statusMessage = null;
             DateTimeOffset? createdAt = null;
             DateTimeOffset? lastUpdatedAt = null;
-            long? ttlMs = null;
+            TimeSpan? timeToLive = null;
             long? pollIntervalMs = null;
             JsonObject? meta = null;
             JsonElement? result = null;
@@ -143,7 +145,7 @@ public abstract class TaskStatusNotificationParams : NotificationParams
                         lastUpdatedAt = reader.GetDateTimeOffset();
                         break;
                     case "ttlMs":
-                        ttlMs = reader.TokenType is JsonTokenType.Null ? null : reader.GetInt64();
+                        timeToLive = reader.TokenType is JsonTokenType.Null ? null : s_timeToLiveConverter.Read(ref reader, typeof(TimeSpan), options);
                         break;
                     case "pollIntervalMs":
                         pollIntervalMs = reader.GetInt64();
@@ -251,7 +253,7 @@ public abstract class TaskStatusNotificationParams : NotificationParams
             };
 
             notification.StatusMessage = statusMessage;
-            notification.TimeToLive = ttlMs is null ? null : TimeSpan.FromMilliseconds(ttlMs.Value);
+            notification.TimeToLive = timeToLive;
             notification.PollIntervalMs = pollIntervalMs;
             notification.Meta = meta;
 
