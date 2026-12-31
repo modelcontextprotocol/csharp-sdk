@@ -398,6 +398,11 @@ public static class AIContentExtensions
                 Text = textContent.Text,
             },
 
+            ErrorContent { ErrorCode: null, Details: null } errorContent => new TextContentBlock
+            {
+                Text = errorContent.Message,
+            },
+
             DataContent dataContent when dataContent.HasTopLevelMediaType("image") => new ImageContentBlock
             {
                 Data = EncodingUtilities.GetUtf8Bytes(dataContent.Base64Data.Span),

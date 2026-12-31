@@ -358,6 +358,24 @@ public partial class McpServerToolTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReturnedErrorContent_TextIsTheMessage(bool asCollection)
+    {
+        ErrorContent error = new("The disk is full.");
+        McpServerTool tool = asCollection
+            ? McpServerTool.Create(() => new List<AIContent> { error }, new() { SerializerOptions = JsonContext2.Default.Options })
+            : McpServerTool.Create(() => (AIContent)error);
+
+        var result = await tool.InvokeAsync(
+            new RequestContext<CallToolRequestParams>(new Mock<McpServer>().Object, CreateTestJsonRpcRequest(), new() { Name = "" }),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsError);
+        Assert.Equal("The disk is full.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
     [Fact]
     public async Task CanReturnNullAIContent()
     {
