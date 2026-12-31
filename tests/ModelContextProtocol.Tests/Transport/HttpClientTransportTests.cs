@@ -1,6 +1,7 @@
 ﻿using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Tests.Utils;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 
@@ -457,6 +458,214 @@ public class HttpClientTransportTests : LoggedTest
 
         // Assert - Total GET requests = 1 initial connection + MaxReconnectionAttempts reconnections.
         Assert.Equal(1 + MaxReconnectionAttempts, getRequestCount);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(null)]
+    public async Task StreamableHttp_NotificationStreamResumeFails_WaitsBetweenAttemptsAndStops(HttpStatusCode? resumeStatusCode)
+    {
+        const int MaxReconnectionAttempts = 3;
+
+        var getTimestamps = new List<long>();
+        var allResumesReceived = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var extraResumeReceived = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var options = CreateReconnectionOptions(MaxReconnectionAttempts, TimeSpan.FromMilliseconds(200));
+
+        using var mockHttpHandler = new MockHttpHandler();
+        using var httpClient = new HttpClient(mockHttpHandler);
+        await using var transport = new HttpClientTransport(options, httpClient, LoggerFactory);
+
+        mockHttpHandler.RequestHandler = async (request) =>
+        {
+            if (request.Method != HttpMethod.Get)
+            {
+                return CreateInitializeOrDeleteResponse(request);
+            }
+
+            // Complete asynchronously, as a real request does, so that a retry loop can't block the test.
+            await Task.Yield();
+
+            int count;
+            lock (getTimestamps)
+            {
+                getTimestamps.Add(Stopwatch.GetTimestamp());
+                count = getTimestamps.Count;
+            }
+
+            if (count == 1)
+            {
+                // The initial stream sends an event ID and ends, so every later GET is a resume.
+                return CreateSseResponse("id: stream-1\ndata:\n\n");
+            }
+
+            if (count == 1 + MaxReconnectionAttempts)
+            {
+                allResumesReceived.TrySetResult(true);
+            }
+            else if (count > 1 + MaxReconnectionAttempts)
+            {
+                extraResumeReceived.TrySetResult(true);
+            }
+
+            return resumeStatusCode is { } statusCode
+                ? new HttpResponseMessage(statusCode)
+                : throw new HttpRequestException("Connection refused");
+        };
+
+        await using var session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+        await session.SendMessageAsync(
+            new JsonRpcRequest { Method = RequestMethods.Initialize, Id = new RequestId(1) },
+            TestContext.Current.CancellationToken);
+
+        await allResumesReceived.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+
+        // Another resume would arrive one interval later. Wait for several.
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            extraResumeReceived.Task.WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
+
+        AssertSpacedByReconnectionInterval(getTimestamps, options);
+    }
+
+    [Fact]
+    public async Task StreamableHttp_RequestResumeFails_WaitsBetweenAttemptsAndThrows()
+    {
+        const int MaxReconnectionAttempts = 3;
+
+        var resumeTimestamps = new List<long>();
+        var options = CreateReconnectionOptions(MaxReconnectionAttempts, TimeSpan.FromMilliseconds(200));
+
+        using var mockHttpHandler = new MockHttpHandler();
+        using var httpClient = new HttpClient(mockHttpHandler);
+        await using var transport = new HttpClientTransport(options, httpClient, LoggerFactory);
+
+        mockHttpHandler.RequestHandler = (request) =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                // The response stream sends an event ID and ends before the result.
+                return Task.FromResult(CreateSseResponse("id: call-1\ndata:\n\n"));
+            }
+
+            if (request.Method == HttpMethod.Get)
+            {
+                resumeTimestamps.Add(Stopwatch.GetTimestamp());
+                throw new HttpRequestException("Connection refused");
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        };
+
+        await using var session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<McpException>(() => session.SendMessageAsync(
+            new JsonRpcRequest { Method = RequestMethods.ToolsCall, Id = new RequestId(1) },
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(MaxReconnectionAttempts, resumeTimestamps.Count);
+        AssertSpacedByReconnectionInterval(resumeTimestamps, options);
+    }
+
+    [Fact]
+    public async Task StreamableHttp_NotificationStreamDropsAfterDeliveringEvents_KeepsReconnecting()
+    {
+        const int MaxReconnectionAttempts = 2;
+        const int ExpectedStreams = 3 * (1 + MaxReconnectionAttempts);
+
+        var getRequestCount = 0;
+        var allStreamsOpened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var mockHttpHandler = new MockHttpHandler();
+        using var httpClient = new HttpClient(mockHttpHandler);
+        await using var transport = new HttpClientTransport(
+            CreateReconnectionOptions(MaxReconnectionAttempts, TimeSpan.FromMilliseconds(1)), httpClient, LoggerFactory);
+
+        mockHttpHandler.RequestHandler = async (request) =>
+        {
+            if (request.Method != HttpMethod.Get)
+            {
+                return CreateInitializeOrDeleteResponse(request);
+            }
+
+            await Task.Yield();
+
+            var count = Interlocked.Increment(ref getRequestCount);
+            if (count == ExpectedStreams)
+            {
+                allStreamsOpened.TrySetResult(true);
+            }
+
+            // Every stream delivers a new event and is then cut off by a network error.
+            return CreateSseResponse(new DroppedStream(Encoding.UTF8.GetBytes($"id: event-{count}\ndata:\n\n")));
+        };
+
+        await using var session = await transport.ConnectAsync(TestContext.Current.CancellationToken);
+        await session.SendMessageAsync(
+            new JsonRpcRequest { Method = RequestMethods.Initialize, Id = new RequestId(1) },
+            TestContext.Current.CancellationToken);
+
+        await allStreamsOpened.Task.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken);
+    }
+
+    private static HttpClientTransportOptions CreateReconnectionOptions(int maxReconnectionAttempts, TimeSpan reconnectionInterval) => new()
+    {
+        Endpoint = new Uri("http://localhost:8080"),
+        TransportMode = HttpTransportMode.StreamableHttp,
+        MaxReconnectionAttempts = maxReconnectionAttempts,
+        DefaultReconnectionInterval = reconnectionInterval,
+    };
+
+    private static HttpResponseMessage CreateInitializeOrDeleteResponse(HttpRequestMessage request)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK);
+        if (request.Method == HttpMethod.Post)
+        {
+            response.Content = new StringContent(
+                """{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"TestServer","version":"1.0.0"}}}""",
+                Encoding.UTF8,
+                "application/json");
+            response.Headers.Add("Mcp-Session-Id", "test-session");
+        }
+
+        return response;
+    }
+
+    private static HttpResponseMessage CreateSseResponse(string events) =>
+        CreateSseResponse(new MemoryStream(Encoding.UTF8.GetBytes(events)));
+
+    private static HttpResponseMessage CreateSseResponse(Stream events)
+    {
+        var content = new StreamContent(events);
+        content.Headers.ContentType = new("text/event-stream");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    }
+
+    private static void AssertSpacedByReconnectionInterval(List<long> timestamps, HttpClientTransportOptions options)
+    {
+        // Allow for timers that fire slightly early.
+        var minimumSeconds = options.DefaultReconnectionInterval.TotalSeconds * 0.8;
+        for (int i = 1; i < timestamps.Count; i++)
+        {
+            var elapsedSeconds = (double)(timestamps[i] - timestamps[i - 1]) / Stopwatch.Frequency;
+            Assert.True(elapsedSeconds >= minimumSeconds, $"Request {i + 1} was sent {elapsedSeconds:0.000}s after the previous one.");
+        }
+    }
+
+    /// <summary>A stream that fails with a network error, instead of ending, once its content has been read.</summary>
+    private sealed class DroppedStream(byte[] content) : MemoryStream(content)
+    {
+        public override int Read(byte[] buffer, int offset, int count) => ThrowAtEnd(base.Read(buffer, offset, count));
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.FromResult(Read(buffer, offset, count));
+
+#if NET
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            new(ThrowAtEnd(base.Read(buffer.Span)));
+#endif
+
+        private static int ThrowAtEnd(int bytesRead) => bytesRead > 0 ? bytesRead : throw new IOException("Connection reset");
     }
 
     [Fact]
