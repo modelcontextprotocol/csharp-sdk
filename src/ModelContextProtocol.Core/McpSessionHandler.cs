@@ -981,7 +981,7 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         tags.Add("error.type", errorType);
         if (intErrorCode is not null)
         {
-            tags.Add("rpc.response.status_code", errorType);
+            tags.Add("rpc.status_code", errorType);
         }
 
         if (activity is { IsAllDataRequested: true })
