@@ -59,6 +59,8 @@ items:
     uid: skills
   - name: Identity and Roles
     uid: identity
+  - name: Adding MCP to an Authenticated App
+    uid: authentication-architecture
 - name: API Reference
   uid: ModelContextProtocol
 - name: Experimental APIs
