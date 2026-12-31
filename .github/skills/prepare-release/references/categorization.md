@@ -80,9 +80,9 @@ For direct commits without an associated PR (e.g., version bumps merged directly
 * Bump version to v0.1.0-preview.12 by @halter73
 ```
 
-For Copilot-authored PRs, additionally identify who triggered Copilot using the `copilot_work_started` timeline event on the PR. That person becomes the primary author, and @Copilot becomes a co-author:
+Credit people only: never credit Copilot or any other AI agent or model, and drop their `Co-authored-by` trailers. For agent-opened PRs, identify who started the agent using the `copilot_work_started` timeline event on the PR; that person becomes the primary author:
 ```
-* Add trace-level logging for JSON-RPC payloads #1234 by @halter73 (co-authored by @Copilot)
+* Add trace-level logging for JSON-RPC payloads #1234 by @halter73
 ```
 
 ## Sorting
@@ -93,12 +93,12 @@ Sort entries within each section by **merge date** (chronological order, oldest 
 
 ### What's Changed (format example)
 ```
-* Add Trace-level logging for JSON-RPC payloads in transports #1191 by @halter73 (co-authored by @Copilot)
+* Add Trace-level logging for JSON-RPC payloads in transports #1191 by @halter73
 * Use Process.Kill(entireProcessTree: true) on .NET for faster process termination #1187 by @stephentoub
-* Include response body in HttpRequestException for transport client errors #1193 by @halter73 (co-authored by @Copilot)
+* Include response body in HttpRequestException for transport client errors #1193 by @halter73
 * Fix race condition in SSE GET request initialization #1212 by @stephentoub
-* Fix keyset pagination with monotonic UUIDv7-like task IDs #1215 by @halter73 (co-authored by @Copilot)
-* Add ILoggerFactory to StreamableHttpServerTransport #1213 by @halter73 (co-authored by @Copilot)
+* Fix keyset pagination with monotonic UUIDv7-like task IDs #1215 by @halter73
+* Add ILoggerFactory to StreamableHttpServerTransport #1213 by @halter73
 * Add support for message-level filters to McpServer #1207 by @halter73
 * Add `DistributedCacheEventStreamStore` #1136 by @MackinnonBuck
 ```
@@ -107,12 +107,12 @@ Sort entries within each section by **merge date** (chronological order, oldest 
 ```
 * Fix typo in elicitation.md #1186 by @ruyut
 * Fix typo in progress.md #1189 by @ruyut
-* Clarify McpMetaAttribute documentation scope #1242 by @stephentoub (co-authored by @Copilot)
+* Clarify McpMetaAttribute documentation scope #1242 by @stephentoub
 ```
 
 ### Repository Infrastructure Updates (format example)
 ```
-* Bump version to 0.8.0-preview.1 #1181 by @stephentoub (co-authored by @Copilot)
+* Bump version to 0.8.0-preview.1 #1181 by @stephentoub
 * Bump actions/checkout from 6.0.1 to 6.0.2 #1173
 * Bump the opentelemetry-testing group with 6 updates #1174
 ```
@@ -121,7 +121,7 @@ Sort entries within each section by **merge date** (chronological order, oldest 
 ```
 * Remove 10 second wait from docker tests #1188 by @stephentoub
 * Fix Session_TracksActivities test #1200 by @stephentoub
-* Add serialization roundtrip tests for all Protocol namespace types #1289 by @stephentoub (co-authored by @Copilot)
+* Add serialization roundtrip tests for all Protocol namespace types #1289 by @stephentoub
 ```
 
 ### Acknowledgements (format example)

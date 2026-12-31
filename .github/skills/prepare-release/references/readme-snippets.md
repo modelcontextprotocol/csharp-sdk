@@ -19,6 +19,7 @@ Sample README files (`samples/*/README.md`) are excluded -- the samples themselv
 ## What to Extract
 
 Extract only fenced code blocks tagged as `csharp` (` ```csharp `) from `src/PACKAGE.md` and `README.md`. Skip blocks tagged as plain ` ``` ` (shell commands, install instructions) or any other language.
+If neither README has a `csharp` block, report the count (0) as a pass and skip the test project.
 
 ### Handling Incomplete Snippets
 
