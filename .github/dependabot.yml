@@ -35,6 +35,7 @@ updates:
     # Ignore product dependencies - only allow testing dependencies in groups above
     ignore:
       # Ignore all Microsoft product dependencies except those explicitly defined in groups.
+      - dependency-name: "Microsoft.Extensions.Caching.Abstractions"
       - dependency-name: "Microsoft.Extensions.Hosting.Abstractions"
       - dependency-name: "Microsoft.Extensions.Logging.Abstractions"
       - dependency-name: "Microsoft.Extensions.AI.OpenAI"
