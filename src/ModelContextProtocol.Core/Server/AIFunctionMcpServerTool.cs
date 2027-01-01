@@ -312,7 +312,22 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
         }
 
         object? result;
-        result = await AIFunction.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            result = await AIFunction.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ArgumentException or JsonException)
+        {
+            if (ToolArgumentBindingDiagnostics.FormatBindingError(
+                ProtocolTool.InputSchema,
+                request.Params?.Arguments,
+                AIFunction) is { } bindingError)
+            {
+                throw new McpException(bindingError, ex);
+            }
+
+            throw;
+        }
 
         if (result is CallToolResult callToolResult)
         {
