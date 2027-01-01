@@ -118,6 +118,22 @@ public partial class McpClientResourceTemplateTests : ClientServerTestBase
         Assert.Equal("test://resource/%EF%BF%BD", actualUri);
     }
 
+    [Theory]
+    [InlineData("test://resource/{name:1}", "\U0001F600x", "test://resource/%F0%9F%98%80")]
+    [InlineData("test://resource/{name:2}", "a\U0001F600b", "test://resource/a%F0%9F%98%80")]
+    [InlineData("test://resource/{+name:1}", "\U0001F600x", "test://resource/%F0%9F%98%80")]
+    [InlineData("test://resource/{name:3}", "abcd", "test://resource/abc")]
+    public async Task PrefixModifier_CountsSupplementaryScalarAsOneCharacter(string uriTemplate, string value, string expectedUri)
+    {
+        await using McpClient client = await CreateMcpClientForServer();
+
+        var result = await client.ReadResourceAsync(
+            uriTemplate, new Dictionary<string, object?> { ["name"] = value }, null, TestContext.Current.CancellationToken);
+
+        var actualUri = Assert.IsType<TextResourceContents>(Assert.Single(result.Contents)).Text;
+        Assert.Equal(expectedUri, actualUri);
+    }
+
     public class TestGroup
     {
         [JsonPropertyName("level")]

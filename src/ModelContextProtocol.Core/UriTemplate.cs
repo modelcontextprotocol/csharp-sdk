@@ -389,7 +389,7 @@ internal static partial class UriTemplate
                         (value is IFormattable f ? f.ToString(null, CultureInfo.InvariantCulture) : value.ToString()) ??
                         string.Empty;
 
-                    s = Encode((uint)prefixLength < s.Length ? s.Substring(0, prefixLength) : s, modifierBehavior.AllowReserved);
+                    s = Encode(prefixLength >= 0 ? TruncateToScalars(s, prefixLength) : s, modifierBehavior.AllowReserved);
                     if (!modifierBehavior.Named)
                     {
                         expansions.Add(s);
@@ -413,6 +413,19 @@ internal static partial class UriTemplate
         }
 
         return builder.ToStringAndClear();
+    }
+
+    /// <summary>Returns at most <paramref name="maxLength"/> Unicode scalars from the start of <paramref name="value"/>.</summary>
+    /// <remarks>RFC 6570 counts a prefix modifier in characters, so a surrogate pair is kept whole.</remarks>
+    private static string TruncateToScalars(string value, int maxLength)
+    {
+        int length = 0;
+        for (int count = 0; count < maxLength && length < value.Length; count++)
+        {
+            length += char.IsSurrogatePair(value, length) ? 2 : 1;
+        }
+
+        return length < value.Length ? value.Substring(0, length) : value;
     }
 
     private static void AppendJoin(ref DefaultInterpolatedStringHandler builder, string separator, List<string> values)
