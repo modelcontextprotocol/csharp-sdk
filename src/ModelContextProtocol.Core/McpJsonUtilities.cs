@@ -83,6 +83,64 @@ public static partial class McpJsonUtilities
     }
 
     /// <summary>
+    /// Writes a JSON string property, using segmented writes for large strings so
+    /// <see cref="Utf8JsonWriter"/> bounds its escape scratch buffer.
+    /// </summary>
+    internal static void WriteStringSegmented(this Utf8JsonWriter writer, ReadOnlySpan<byte> utf8PropertyName, string? value)
+    {
+        if (value is null)
+        {
+            writer.WriteNull(utf8PropertyName);
+            return;
+        }
+
+#if NET10_0_OR_GREATER || NETSTANDARD2_0
+        const int SegmentThreshold = 64 * 1024;
+        const int ChunkSize = 16 * 1024;
+
+        if (value.Length > SegmentThreshold)
+        {
+            writer.WritePropertyName(utf8PropertyName);
+            for (int i = 0; i < value.Length; i += ChunkSize)
+            {
+                int length = Math.Min(ChunkSize, value.Length - i);
+                writer.WriteStringValueSegment(value.AsSpan(i, length), isFinalSegment: i + length == value.Length);
+            }
+
+            return;
+        }
+#endif
+
+        writer.WriteString(utf8PropertyName, value);
+    }
+
+    /// <summary>
+    /// Writes a UTF-8 JSON string property, using segmented writes for large payloads so
+    /// <see cref="Utf8JsonWriter"/> bounds its escape scratch buffer.
+    /// </summary>
+    internal static void WriteStringSegmented(this Utf8JsonWriter writer, ReadOnlySpan<byte> utf8PropertyName, ReadOnlySpan<byte> utf8Value)
+    {
+#if NET10_0_OR_GREATER || NETSTANDARD2_0
+        const int SegmentThreshold = 64 * 1024;
+        const int ChunkSize = 16 * 1024;
+
+        if (utf8Value.Length > SegmentThreshold)
+        {
+            writer.WritePropertyName(utf8PropertyName);
+            for (int i = 0; i < utf8Value.Length; i += ChunkSize)
+            {
+                int length = Math.Min(ChunkSize, utf8Value.Length - i);
+                writer.WriteStringValueSegment(utf8Value.Slice(i, length), isFinalSegment: i + length == utf8Value.Length);
+            }
+
+            return;
+        }
+#endif
+
+        writer.WriteString(utf8PropertyName, utf8Value);
+    }
+
+    /// <summary>
     /// Gets the resolved <see cref="JsonTypeInfo{T}"/> for <typeparamref name="T"/> from the specified options.
     /// </summary>
     /// <typeparam name="T">The type whose serialization metadata should be resolved.</typeparam>

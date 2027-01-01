@@ -183,11 +183,11 @@ public abstract class ResourceContents
             Debug.Assert(value is BlobResourceContents or TextResourceContents);
             if (value is BlobResourceContents blobResource)
             {
-                writer.WriteString("blob", blobResource.Blob.Span);
+                writer.WriteStringSegmented("blob"u8, blobResource.Blob.Span);
             }
             else if (value is TextResourceContents textResource)
             {
-                writer.WriteString("text", textResource.Text);
+                writer.WriteStringSegmented("text"u8, textResource.Text);
             }
 
             if (value.Meta is not null)

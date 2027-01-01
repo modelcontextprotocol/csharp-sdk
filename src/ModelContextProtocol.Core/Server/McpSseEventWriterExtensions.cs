@@ -21,7 +21,7 @@ internal static class McpSseEventWriterExtensions
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous write operation.</returns>
     public static ValueTask WriteAsync(this SseEventWriter writer, SseItem<JsonRpcMessage?> item, CancellationToken cancellationToken = default)
-        => writer.WriteAsync(item, FormatJsonRpcMessage, cancellationToken);
+        => writer.WriteSingleLineJsonAsync(item, FormatJsonRpcMessage, cancellationToken);
 
     /// <summary>
     /// Writes an SSE item containing a <see cref="string"/>.
