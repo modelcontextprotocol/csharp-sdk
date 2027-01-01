@@ -47,6 +47,7 @@ public abstract class ResourceContents
     /// Gets or sets the MIME type of the resource content.
     /// </summary>
     [JsonPropertyName("mimeType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MimeType { get; set; }
 
     /// <summary>
@@ -56,6 +57,7 @@ public abstract class ResourceContents
     /// Implementations must not make assumptions about its contents.
     /// </remarks>
     [JsonPropertyName("_meta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Meta { get; set; }
 
     /// <summary>

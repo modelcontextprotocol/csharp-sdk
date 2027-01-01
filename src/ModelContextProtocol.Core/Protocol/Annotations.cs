@@ -15,6 +15,7 @@ public sealed class Annotations
     /// Gets or sets the intended audience for this content as an array of <see cref="Role"/> values.
     /// </summary>
     [JsonPropertyName("audience")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<Role>? Audience { get; set; }
 
     /// <summary>
@@ -25,6 +26,7 @@ public sealed class Annotations
     /// and 1 represents the highest priority.
     /// </remarks>
     [JsonPropertyName("priority")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public float? Priority { get; set; }
 
     /// <summary>
@@ -35,5 +37,6 @@ public sealed class Annotations
     /// Examples of when the resource was last modified include last activity in an open file or when the resource was attached.
     /// </remarks>
     [JsonPropertyName("lastModified")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? LastModified { get; set; }
 }

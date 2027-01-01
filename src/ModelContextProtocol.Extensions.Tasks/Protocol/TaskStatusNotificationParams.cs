@@ -55,6 +55,7 @@ public abstract class TaskStatusNotificationParams : NotificationParams
     /// Gets or sets an optional message describing the current task state.
     /// </summary>
     [JsonPropertyName("statusMessage")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StatusMessage { get; set; }
 
     /// <summary>
@@ -73,12 +74,15 @@ public abstract class TaskStatusNotificationParams : NotificationParams
     /// Gets or sets the time-to-live duration from creation, or <see langword="null"/> for unlimited.
     /// </summary>
     [JsonPropertyName("ttlMs")]
+    [JsonConverter(typeof(TimeSpanMillisecondsConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public TimeSpan? TimeToLive { get; set; }
 
     /// <summary>
     /// Gets or sets the suggested polling interval in milliseconds.
     /// </summary>
     [JsonPropertyName("pollIntervalMs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? PollIntervalMs { get; set; }
 
     /// <summary>
@@ -139,7 +143,7 @@ public abstract class TaskStatusNotificationParams : NotificationParams
                         lastUpdatedAt = reader.GetDateTimeOffset();
                         break;
                     case "ttlMs":
-                        ttlMs = reader.GetInt64();
+                        ttlMs = reader.TokenType is JsonTokenType.Null ? null : reader.GetInt64();
                         break;
                     case "pollIntervalMs":
                         pollIntervalMs = reader.GetInt64();
@@ -283,9 +287,13 @@ public abstract class TaskStatusNotificationParams : NotificationParams
             writer.WriteString("createdAt", value.CreatedAt);
             writer.WriteString("lastUpdatedAt", value.LastUpdatedAt);
 
-            if (value.TimeToLive is not null)
+            if (value.TimeToLive is { } timeToLive)
             {
-                writer.WriteNumber("ttlMs", (long)value.TimeToLive.Value.TotalMilliseconds);
+                writer.WriteNumber("ttlMs", (long)timeToLive.TotalMilliseconds);
+            }
+            else
+            {
+                writer.WriteNull("ttlMs");
             }
 
             if (value.PollIntervalMs is not null)
@@ -388,5 +396,6 @@ public sealed class InputRequiredTaskNotificationParams : TaskStatusNotification
     /// the typed format defined by the Multi Round-Trip Requests (MRTR) extension (SEP-2322).
     /// </remarks>
     [JsonPropertyName("inputRequests")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, InputRequest>? InputRequests { get; set; }
 }

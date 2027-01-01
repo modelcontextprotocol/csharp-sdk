@@ -148,7 +148,10 @@ internal sealed class StreamableHttpSession(
             {
                 sessionManager.DecrementIdleSessionCount();
             }
-            _disposeCts.Dispose();
+
+            // _disposeCts is deliberately not disposed. Idle pruning can still read SessionClosed and IsActive
+            // after a concurrent DELETE has disposed the session, and CancellationTokenSource.Token throws once
+            // the source is disposed. The source has no timer or linked registrations, so there is nothing to release.
         }
     }
 

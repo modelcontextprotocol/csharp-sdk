@@ -33,6 +33,7 @@ public sealed class ServerCapabilities
     /// </para>
     /// </remarks>
     [JsonPropertyName("experimental")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, object>? Experimental { get; set; }
 
     /// <summary>
@@ -40,30 +41,35 @@ public sealed class ServerCapabilities
     /// </summary>
     [JsonPropertyName("logging")]
     [Obsolete(Obsoletions.DeprecatedLogging_Message, DiagnosticId = Obsoletions.Deprecated_DiagnosticId, UrlFormat = Obsoletions.Deprecated_Url)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LoggingCapability? Logging { get; set; }
 
     /// <summary>
     /// Gets or sets a server's prompts capability for serving predefined prompt templates that clients can discover and use.
     /// </summary>
     [JsonPropertyName("prompts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PromptsCapability? Prompts { get; set; }
 
     /// <summary>
     /// Gets or sets a server's resources capability for serving predefined resources that clients can discover and use.
     /// </summary>
     [JsonPropertyName("resources")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ResourcesCapability? Resources { get; set; }
 
     /// <summary>
     /// Gets or sets a server's tools capability for listing tools that a client is able to invoke.
     /// </summary>
     [JsonPropertyName("tools")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ToolsCapability? Tools { get; set; }
 
     /// <summary>
     /// Gets or sets a server's completions capability for supporting argument auto-completion suggestions.
     /// </summary>
     [JsonPropertyName("completions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CompletionsCapability? Completions { get; set; }
 
     /// <summary>
@@ -81,5 +87,6 @@ public sealed class ServerCapabilities
     /// </para>
     /// </remarks>
     [JsonPropertyName("extensions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, object>? Extensions { get; set; }
 }

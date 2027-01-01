@@ -39,6 +39,7 @@ public sealed class DiscoverResult : Result, ICacheableResult
     /// for example by including it in a system prompt.
     /// </remarks>
     [JsonPropertyName("instructions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Instructions { get; set; }
 
     /// <inheritdoc />
@@ -51,6 +52,7 @@ public sealed class DiscoverResult : Result, ICacheableResult
     /// </remarks>
     [JsonPropertyName("ttlMs")]
     [JsonConverter(typeof(TimeSpanMillisecondsConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TimeSpan? TimeToLive { get; set; }
 
     /// <inheritdoc />
@@ -62,5 +64,6 @@ public sealed class DiscoverResult : Result, ICacheableResult
     /// </remarks>
     [JsonPropertyName("cacheScope")]
     [JsonConverter(typeof(CacheScopeConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CacheScope? CacheScope { get; set; }
 }

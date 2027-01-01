@@ -21,5 +21,6 @@ public sealed class ToolsCapability
     /// changes to available tools.
     /// </remarks>
     [JsonPropertyName("listChanged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ListChanged { get; set; }
 }

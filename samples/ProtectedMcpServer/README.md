@@ -13,7 +13,7 @@ The Protected MCP Server sample shows how to:
 
 ## Prerequisites
 
-- .NET 9.0 or later
+- .NET 10.0 or later
 - A running TestOAuthServer (for OAuth authentication)
 
 ## Setup and Running
@@ -24,7 +24,7 @@ First, you need to start the TestOAuthServer which issues access tokens:
 
 ```bash
 cd tests\ModelContextProtocol.TestOAuthServer
-dotnet run --framework net9.0
+dotnet run --framework net10.0
 ```
 
 The OAuth server will start at `https://localhost:7029`

@@ -63,6 +63,7 @@ public sealed class BlobResourceContents : ResourceContents
     /// Setting this value will invalidate any cached value of <see cref="DecodedData"/>.
     /// </remarks>
     [JsonPropertyName("blob")]
+    [JsonConverter(typeof(Base64Utf8Converter))]
     public required ReadOnlyMemory<byte> Blob
     {
         get

@@ -331,8 +331,20 @@ public static class McpTasksBuilderExtensions
             GateToJuly2026OrLaterProtocol(request, TasksProtocol.MethodTasksUpdate);
             GateToTasksCapability(request);
 
-            var taskId = context.Params?["taskId"]?.GetValue<string>()
-                ?? throw new McpProtocolException("Missing params.taskId for tasks/update", McpErrorCode.InvalidParams);
+            string taskId;
+            try
+            {
+                taskId = context.Params is JsonObject paramsObj &&
+                    paramsObj.TryGetPropertyValue("taskId", out var taskIdNode) &&
+                    taskIdNode is JsonValue taskIdValue &&
+                    taskIdValue.TryGetValue(out string? value)
+                    ? value
+                    : throw new McpProtocolException("Missing or invalid params.taskId for tasks/update", McpErrorCode.InvalidParams);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new McpProtocolException($"Invalid params.taskId for tasks/update: {ex.Message}", ex, McpErrorCode.InvalidParams);
+            }
 
             // Deserialize inputResponses using Core's options which can access the internal
             // InputResponsesCore backing property on RequestParams. The extension's source-gen

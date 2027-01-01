@@ -21,6 +21,7 @@ public sealed class McpUiResourceMeta
     /// Specifies the allowed origins for network requests, resource loads, and nested frames.
     /// </remarks>
     [JsonPropertyName("csp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public McpUiResourceCsp? Csp { get; set; }
 
     /// <summary>
@@ -30,6 +31,7 @@ public sealed class McpUiResourceMeta
     /// Controls which browser sandbox features the UI resource is allowed to use.
     /// </remarks>
     [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public McpUiResourcePermissions? Permissions { get; set; }
 
     /// <summary>
@@ -40,11 +42,13 @@ public sealed class McpUiResourceMeta
     /// enabling OAuth flows and CORS without wildcard exceptions.
     /// </remarks>
     [JsonPropertyName("domain")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Domain { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the host should render a visual border around the UI.
     /// </summary>
     [JsonPropertyName("prefersBorder")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? PrefersBorder { get; set; }
 }

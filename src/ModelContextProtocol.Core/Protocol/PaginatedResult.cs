@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ModelContextProtocol.Protocol;
 
 /// <summary>
@@ -37,5 +39,6 @@ public abstract class PaginatedResult : Result
     /// to fetch the next page. When there are no more results to return, the <see cref="NextCursor"/> property
     /// will be <see langword="null"/>.
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NextCursor { get; set; }
 }

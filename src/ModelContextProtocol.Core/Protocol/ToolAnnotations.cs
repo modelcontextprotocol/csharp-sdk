@@ -27,6 +27,7 @@ public sealed class ToolAnnotations
     /// </para>
     /// </remarks>
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <summary>
@@ -41,6 +42,7 @@ public sealed class ToolAnnotations
     /// This property is most relevant when the tool modifies its environment (ReadOnly = false).
     /// </remarks>
     [JsonPropertyName("destructiveHint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? DestructiveHint { get; set; }
 
     /// <summary>
@@ -56,6 +58,7 @@ public sealed class ToolAnnotations
     /// This property is most relevant when the tool modifies its environment (ReadOnly = false).
     /// </remarks>
     [JsonPropertyName("idempotentHint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IdempotentHint { get; set; }
 
     /// <summary>
@@ -67,6 +70,7 @@ public sealed class ToolAnnotations
     /// <see langword="null"/> if unspecified, in which case clients should assume <see langword="true"/>.
     /// </value>
     [JsonPropertyName("openWorldHint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? OpenWorldHint { get; set; }
 
     /// <summary>
@@ -84,5 +88,6 @@ public sealed class ToolAnnotations
     /// </para>
     /// </remarks>
     [JsonPropertyName("readOnlyHint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ReadOnlyHint { get; set; }
 }

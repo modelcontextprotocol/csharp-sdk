@@ -23,48 +23,56 @@ internal sealed class AuthorizationServerMetadata
     /// The registration endpoint URI.
     /// </summary>
     [JsonPropertyName("registration_endpoint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Uri? RegistrationEndpoint { get; set; }
 
     /// <summary>
     /// The revocation endpoint URI.
     /// </summary>
     [JsonPropertyName("revocation_endpoint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Uri? RevocationEndpoint { get; set; }
 
     /// <summary>
     /// The response types supported by the authorization server.
     /// </summary>
     [JsonPropertyName("response_types_supported")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ResponseTypesSupported { get; set; }
 
     /// <summary>
     /// The grant types supported by the authorization server.
     /// </summary>
     [JsonPropertyName("grant_types_supported")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? GrantTypesSupported { get; set; }
 
     /// <summary>
     /// The token endpoint authentication methods supported by the authorization server.
     /// </summary>
     [JsonPropertyName("token_endpoint_auth_methods_supported")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? TokenEndpointAuthMethodsSupported { get; set; }
 
     /// <summary>
     /// The code challenge methods supported by the authorization server.
     /// </summary>
     [JsonPropertyName("code_challenge_methods_supported")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? CodeChallengeMethodsSupported { get; set; }
 
     /// <summary>
     /// The issuer URI of the authorization server.
     /// </summary>
     [JsonPropertyName("issuer")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Uri? Issuer { get; set; }
 
     /// <summary>
     /// The scopes supported by the authorization server.
     /// </summary>
     [JsonPropertyName("scopes_supported")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ScopesSupported { get; set; }
 
     /// <summary>

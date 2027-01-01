@@ -1,4 +1,7 @@
+using System.Reflection;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
@@ -197,5 +200,24 @@ public class MrtrReturnedInputRequiredResultBackcompatTests : ClientServerTestBa
         Assert.Equal(2, _attempt);
         var content = Assert.Single(result.Content);
         Assert.Equal("resolved", Assert.IsType<TextContentBlock>(content).Text);
+    }
+}
+
+public class MrtrReturnedInputRequiredResultDetectionTests
+{
+    private static readonly MethodInfo s_getReturnedInputRequiredResult =
+        typeof(McpServer).Assembly
+            .GetType("ModelContextProtocol.Server.McpServerImpl", throwOnError: true)!
+            .GetMethod("GetReturnedInputRequiredResult", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    [Theory]
+    [InlineData("{\"resultType\":\"input_required", "\"}")]
+    [InlineData("{\"bad", "\":1,\"resultType\":\"input_required\"}")]
+    public void ReturnedInputRequiredResult_WithUnreadableDiscriminator_IsNotDetected(string before, string after)
+    {
+        byte[] json = [.. Encoding.UTF8.GetBytes(before), 0xFF, .. Encoding.UTF8.GetBytes(after)];
+        JsonNode result = JsonNode.Parse(json)!;
+
+        Assert.Null(s_getReturnedInputRequiredResult.Invoke(null, [result]));
     }
 }

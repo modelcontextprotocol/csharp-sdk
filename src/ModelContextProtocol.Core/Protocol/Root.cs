@@ -28,6 +28,7 @@ public sealed class Root
     /// Gets or sets a human-readable name for the root.
     /// </summary>
     [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Name { get; set; }
 
     /// <summary>
@@ -37,5 +38,6 @@ public sealed class Root
     /// This is reserved by the protocol for future use.
     /// </remarks>
     [JsonPropertyName("_meta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Meta { get; set; }
 }

@@ -18,6 +18,7 @@ public sealed class ResourceTemplate : IBaseMetadata
 
     /// <inheritdoc />
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <summary>
@@ -41,6 +42,7 @@ public sealed class ResourceTemplate : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; set; }
 
     /// <summary>
@@ -58,6 +60,7 @@ public sealed class ResourceTemplate : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("mimeType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MimeType { get; set; }
 
     /// <summary>
@@ -69,6 +72,7 @@ public sealed class ResourceTemplate : IBaseMetadata
     /// or prioritize resource templates for different roles.
     /// </remarks>
     [JsonPropertyName("annotations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Annotations? Annotations { get; set; }
 
     /// <summary>
@@ -78,6 +82,7 @@ public sealed class ResourceTemplate : IBaseMetadata
     /// This value can be used by clients to display the resource template's icon in a user interface.
     /// </remarks>
     [JsonPropertyName("icons")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<Icon>? Icons { get; set; }
 
     /// <summary>
@@ -87,6 +92,7 @@ public sealed class ResourceTemplate : IBaseMetadata
     /// Implementations must not make assumptions about its contents.
     /// </remarks>
     [JsonPropertyName("_meta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Meta { get; set; }
 
     /// <summary>Gets a value that indicates whether <see cref="UriTemplate"/> contains any template expressions.</summary>

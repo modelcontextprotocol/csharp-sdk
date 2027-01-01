@@ -41,6 +41,7 @@ public sealed class CallToolResult : Result
     /// Gets or sets an optional JSON object representing the structured result of the tool call.
     /// </summary>
     [JsonPropertyName("structuredContent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? StructuredContent { get; set; }
 
     /// <summary>
@@ -63,5 +64,6 @@ public sealed class CallToolResult : Result
     /// </para>
     /// </remarks>
     [JsonPropertyName("isError")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsError { get; set; }
 }

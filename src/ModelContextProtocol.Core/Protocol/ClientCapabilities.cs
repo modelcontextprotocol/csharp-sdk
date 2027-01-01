@@ -34,6 +34,7 @@ public sealed class ClientCapabilities
     /// </para>
     /// </remarks>
     [JsonPropertyName("experimental")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, object>? Experimental { get; set; }
 
     /// <summary>
@@ -51,6 +52,7 @@ public sealed class ClientCapabilities
     /// </remarks>
     [JsonPropertyName("roots")]
     [Obsolete(Obsoletions.DeprecatedRoots_Message, DiagnosticId = Obsoletions.Deprecated_DiagnosticId, UrlFormat = Obsoletions.Deprecated_Url)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RootsCapability? Roots { get; set; }
 
     /// <summary>
@@ -59,6 +61,7 @@ public sealed class ClientCapabilities
     /// </summary>
     [JsonPropertyName("sampling")]
     [Obsolete(Obsoletions.DeprecatedSampling_Message, DiagnosticId = Obsoletions.Deprecated_DiagnosticId, UrlFormat = Obsoletions.Deprecated_Url)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SamplingCapability? Sampling { get; set; }
 
     /// <summary>
@@ -66,6 +69,7 @@ public sealed class ClientCapabilities
     /// supports elicitation of additional information from the user on behalf of the server.
     /// </summary>
     [JsonPropertyName("elicitation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ElicitationCapability? Elicitation { get; set; }
 
     /// <summary>
@@ -83,5 +87,6 @@ public sealed class ClientCapabilities
     /// </para>
     /// </remarks>
     [JsonPropertyName("extensions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, object>? Extensions { get; set; }
 }

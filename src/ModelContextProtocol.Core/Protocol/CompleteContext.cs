@@ -15,5 +15,6 @@ public sealed class CompleteContext
     /// Gets or sets previously-resolved variables in a URI template or prompt.
     /// </summary>
     [JsonPropertyName("arguments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, string>? Arguments { get; set; }
 }

@@ -18,5 +18,6 @@ public sealed class RequestParamsMetadata
     /// The receiver is not obligated to provide these notifications.
     /// </remarks>
     [JsonPropertyName("progressToken")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProgressToken? ProgressToken { get; set; }
 }

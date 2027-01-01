@@ -169,6 +169,7 @@ public sealed class PromptReference : Reference, IBaseMetadata
 
     /// <inheritdoc />
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <inheritdoc />
@@ -188,6 +189,7 @@ public sealed class ResourceTemplateReference : Reference
     /// </summary>
     [JsonPropertyName("uri")]
     [StringSyntax(StringSyntaxAttribute.Uri)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public required string? Uri { get; set; }
 
     /// <inheritdoc />

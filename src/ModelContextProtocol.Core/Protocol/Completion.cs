@@ -28,6 +28,7 @@ public sealed class Completion
     /// This value can exceed the number of values actually sent in the response.
     /// </remarks>
     [JsonPropertyName("total")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Total { get; set; }
 
     /// <summary>
@@ -35,5 +36,6 @@ public sealed class Completion
     /// those provided in the current response, even if the exact total is unknown.
     /// </summary>
     [JsonPropertyName("hasMore")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? HasMore { get; set; }
 }

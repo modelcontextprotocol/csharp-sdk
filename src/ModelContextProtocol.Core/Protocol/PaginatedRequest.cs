@@ -30,5 +30,6 @@ public abstract class PaginatedRequestParams : RequestParams
     /// property of a previous request's response.
     /// </remarks>
     [JsonPropertyName("cursor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Cursor { get; set; }
 }

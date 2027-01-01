@@ -27,5 +27,6 @@ public sealed class GetPromptRequestParams : RequestParams
     /// choose to use these arguments in any way it deems appropriate to generate the prompt.
     /// </remarks>
     [JsonPropertyName("arguments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, JsonElement>? Arguments { get; set; }
 }

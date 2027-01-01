@@ -55,6 +55,7 @@ public sealed class ElicitResult : Result
     /// </para>
     /// </remarks>
     [JsonPropertyName("content")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, JsonElement>? Content { get; set; }
 
     /// <summary>

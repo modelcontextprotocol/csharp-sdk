@@ -7,7 +7,6 @@ namespace ModelContextProtocol.Extensions.Skills;
 /// Provides source-generated JSON serialization metadata for the MCP Skills extension types.
 /// </summary>
 [JsonSourceGenerationOptions(
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(Skill))]
 [JsonSerializable(typeof(SkillResource))]

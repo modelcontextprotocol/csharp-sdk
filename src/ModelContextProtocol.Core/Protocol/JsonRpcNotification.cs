@@ -23,5 +23,6 @@ public sealed class JsonRpcNotification : JsonRpcMessage
     /// Gets or sets optional parameters for the notification.
     /// </summary>
     [JsonPropertyName("params")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonNode? Params { get; set; }
 }

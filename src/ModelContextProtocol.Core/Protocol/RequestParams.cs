@@ -23,6 +23,7 @@ public abstract class RequestParams
     /// Implementations must not make assumptions about its contents.
     /// </remarks>
     [JsonPropertyName("_meta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Meta { get; set; }
 
     /// <summary>
@@ -36,6 +37,7 @@ public abstract class RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("inputResponses")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, InputResponse>? InputResponses { get; set; }
 
     /// <summary>
@@ -49,6 +51,7 @@ public abstract class RequestParams
     /// </para>
     /// </remarks>
     [JsonPropertyName("requestState")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RequestState { get; set; }
 
     /// <summary>

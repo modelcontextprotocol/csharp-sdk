@@ -25,6 +25,7 @@ public sealed class Implementation : IBaseMetadata
 
     /// <inheritdoc />
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <summary>
@@ -51,6 +52,7 @@ public sealed class Implementation : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; set; }
 
     /// <summary>
@@ -60,6 +62,7 @@ public sealed class Implementation : IBaseMetadata
     /// This value can be used by clients to display the implementation's icon in a user interface.
     /// </remarks>
     [JsonPropertyName("icons")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<Icon>? Icons { get; set; }
 
     /// <summary>
@@ -75,5 +78,6 @@ public sealed class Implementation : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("websiteUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WebsiteUrl { get; set; }
 }

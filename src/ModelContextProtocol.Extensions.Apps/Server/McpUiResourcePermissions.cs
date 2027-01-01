@@ -23,5 +23,6 @@ public sealed class McpUiResourcePermissions
     /// <c>"clipboard-read"</c>, or <c>"clipboard-write"</c>.
     /// </remarks>
     [JsonPropertyName("allow")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? Allow { get; set; }
 }

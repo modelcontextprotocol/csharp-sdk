@@ -37,21 +37,32 @@ internal static class Diagnostics
         fieldValues = null;
         fieldValue = null;
 
-        JsonNode? meta = null;
-        switch (message)
+        try
         {
-            case JsonRpcRequest request:
-                meta = request.Params?["_meta"];
-                break;
+            JsonNode? meta = null;
+            switch (message)
+            {
+                case JsonRpcRequest request:
+                    meta = request.Params is JsonObject reqParams && reqParams.TryGetPropertyValue("_meta", out var reqMeta) ? reqMeta : null;
+                    break;
 
-            case JsonRpcNotification notification:
-                meta = notification.Params?["_meta"];
-                break;
+                case JsonRpcNotification notification:
+                    meta = notification.Params is JsonObject notifParams && notifParams.TryGetPropertyValue("_meta", out var notifMeta) ? notifMeta : null;
+                    break;
+            }
+
+            if (meta is JsonObject metaObj &&
+                metaObj.TryGetPropertyValue(fieldName, out var fieldNode) &&
+                fieldNode is JsonValue value &&
+                value.TryGetValue(out string? str))
+            {
+                fieldValue = str;
+            }
         }
-
-        if (meta?[fieldName] is JsonValue value && value.GetValueKind() == JsonValueKind.String)
+        catch (InvalidOperationException)
         {
-            fieldValue = value.GetValue<string>();
+            // Trace context extraction is best-effort; unreadable peer JSON (e.g., invalid UTF-8
+            // in a value or property name) is treated as missing so request handling can reject it properly.
         }
     }
 

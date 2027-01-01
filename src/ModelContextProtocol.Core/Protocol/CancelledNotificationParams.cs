@@ -26,5 +26,6 @@ public sealed class CancelledNotificationParams : NotificationParams
     /// Gets or sets an optional string describing the reason for the cancellation request.
     /// </summary>
     [JsonPropertyName("reason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Reason { get; set; }
 }

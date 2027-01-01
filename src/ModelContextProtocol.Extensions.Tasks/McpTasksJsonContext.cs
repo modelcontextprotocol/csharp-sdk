@@ -7,7 +7,6 @@ namespace ModelContextProtocol.Extensions.Tasks;
 /// Provides source-generated JSON serialization metadata for MCP Tasks extension types.
 /// </summary>
 [JsonSourceGenerationOptions(
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(CreateTaskResult))]
 [JsonSerializable(typeof(GetTaskRequestParams))]

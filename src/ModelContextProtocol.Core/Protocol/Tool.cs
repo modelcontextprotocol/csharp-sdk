@@ -18,6 +18,7 @@ public sealed class Tool : IBaseMetadata
 
     /// <inheritdoc />
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <summary>
@@ -42,6 +43,7 @@ public sealed class Tool : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; set; }
 
     /// <summary>
@@ -102,6 +104,7 @@ public sealed class Tool : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("outputSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? OutputSchema
     {
         get => field;
@@ -125,6 +128,7 @@ public sealed class Tool : IBaseMetadata
     /// Note that these are hints and should not be relied upon for security decisions.
     /// </remarks>
     [JsonPropertyName("annotations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ToolAnnotations? Annotations { get; set; }
 
     /// <summary>
@@ -134,6 +138,7 @@ public sealed class Tool : IBaseMetadata
     /// This can be used by clients to display the tool's icon in a user interface.
     /// </remarks>
     [JsonPropertyName("icons")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<Icon>? Icons { get; set; }
 
     /// <summary>
@@ -143,6 +148,7 @@ public sealed class Tool : IBaseMetadata
     /// Implementations must not make assumptions about its contents.
     /// </remarks>
     [JsonPropertyName("_meta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Meta { get; set; }
 
     [DebuggerBrowsable(DebuggerBrowsableState.Never)]

@@ -42,6 +42,7 @@ public sealed class SubscriptionsListenNotifications
     /// <see cref="NotificationMethods.ToolListChangedNotification"/> notifications.
     /// </summary>
     [JsonPropertyName("toolsListChanged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ToolsListChanged { get; set; }
 
     /// <summary>
@@ -49,6 +50,7 @@ public sealed class SubscriptionsListenNotifications
     /// <see cref="NotificationMethods.PromptListChangedNotification"/> notifications.
     /// </summary>
     [JsonPropertyName("promptsListChanged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? PromptsListChanged { get; set; }
 
     /// <summary>
@@ -56,6 +58,7 @@ public sealed class SubscriptionsListenNotifications
     /// <see cref="NotificationMethods.ResourceListChangedNotification"/> notifications.
     /// </summary>
     [JsonPropertyName("resourcesListChanged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ResourcesListChanged { get; set; }
 
     /// <summary>
@@ -67,5 +70,6 @@ public sealed class SubscriptionsListenNotifications
     /// <see cref="RequestMethods.ResourcesUnsubscribe"/> RPCs from prior protocol revisions.
     /// </remarks>
     [JsonPropertyName("resourceSubscriptions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? ResourceSubscriptions { get; set; }
 }

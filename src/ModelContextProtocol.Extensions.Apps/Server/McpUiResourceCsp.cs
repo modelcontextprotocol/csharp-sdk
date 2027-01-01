@@ -24,6 +24,7 @@ public sealed class McpUiResourceCsp
     /// connections (<c>connect-src</c> CSP directive).
     /// </summary>
     [JsonPropertyName("connectDomains")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? ConnectDomains { get; set; }
 
     /// <summary>
@@ -31,6 +32,7 @@ public sealed class McpUiResourceCsp
     /// (<c>script-src</c>, <c>style-src</c>, <c>img-src</c>, <c>font-src</c> CSP directives).
     /// </summary>
     [JsonPropertyName("resourceDomains")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? ResourceDomains { get; set; }
 
     /// <summary>
@@ -38,6 +40,7 @@ public sealed class McpUiResourceCsp
     /// (<c>frame-src</c> CSP directive).
     /// </summary>
     [JsonPropertyName("frameDomains")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? FrameDomains { get; set; }
 
     /// <summary>
@@ -45,5 +48,6 @@ public sealed class McpUiResourceCsp
     /// (<c>base-uri</c> CSP directive).
     /// </summary>
     [JsonPropertyName("baseUris")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? BaseUris { get; set; }
 }

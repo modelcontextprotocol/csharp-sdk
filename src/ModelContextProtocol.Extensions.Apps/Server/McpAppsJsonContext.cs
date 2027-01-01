@@ -7,7 +7,6 @@ namespace ModelContextProtocol.Extensions.Apps;
 /// Provides source-generated JSON serialization metadata for MCP Apps extension types.
 /// </summary>
 [JsonSourceGenerationOptions(
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(McpUiToolMeta))]
 [JsonSerializable(typeof(McpUiClientCapabilities))]

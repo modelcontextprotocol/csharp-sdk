@@ -25,5 +25,6 @@ public sealed class CallToolRequestParams : RequestParams
     /// a parameter name and its corresponding argument value.
     /// </remarks>
     [JsonPropertyName("arguments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, JsonElement>? Arguments { get; set; }
 }

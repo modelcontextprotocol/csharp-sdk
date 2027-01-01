@@ -25,6 +25,7 @@ public sealed class ProtectedResourceMetadata
     /// </remarks>
     [JsonPropertyName("resource")]
     [StringSyntax(StringSyntaxAttribute.Uri)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Resource { get; set; }
 
     /// <summary>
@@ -75,6 +76,7 @@ public sealed class ProtectedResourceMetadata
     /// </remarks>
     [JsonPropertyName("jwks_uri")]
     [StringSyntax(StringSyntaxAttribute.Uri)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? JwksUri { get; set; }
 
     /// <summary>
@@ -88,6 +90,7 @@ public sealed class ProtectedResourceMetadata
     /// OPTIONAL. No default algorithms are implied if this entry is omitted. The value "none" MUST NOT be used.
     /// </remarks>
     [JsonPropertyName("resource_signing_alg_values_supported")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? ResourceSigningAlgValuesSupported { get; set; }
 
     /// <summary>
@@ -98,6 +101,7 @@ public sealed class ProtectedResourceMetadata
     /// The value of this field MAY be internationalized.
     /// </remarks>
     [JsonPropertyName("resource_name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResourceName { get; set; }
 
     /// <summary>
@@ -112,6 +116,7 @@ public sealed class ProtectedResourceMetadata
     /// </remarks>
     [JsonPropertyName("resource_documentation")]
     [StringSyntax(StringSyntaxAttribute.Uri)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResourceDocumentation { get; set; }
 
     /// <summary>
@@ -125,6 +130,7 @@ public sealed class ProtectedResourceMetadata
     /// </remarks>
     [JsonPropertyName("resource_policy_uri")]
     [StringSyntax(StringSyntaxAttribute.Uri)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResourcePolicyUri { get; set; }
 
     /// <summary>
@@ -135,6 +141,7 @@ public sealed class ProtectedResourceMetadata
     /// </remarks>
     [JsonPropertyName("resource_tos_uri")]
     [StringSyntax(StringSyntaxAttribute.Uri)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResourceTosUri { get; set; }
 
     /// <summary>
@@ -147,6 +154,7 @@ public sealed class ProtectedResourceMetadata
     /// OPTIONAL.
     /// </remarks>
     [JsonPropertyName("tls_client_certificate_bound_access_tokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? TlsClientCertificateBoundAccessTokens { get; set; }
 
     /// <summary>
@@ -160,6 +168,7 @@ public sealed class ProtectedResourceMetadata
     /// OPTIONAL.
     /// </remarks>
     [JsonPropertyName("authorization_details_types_supported")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? AuthorizationDetailsTypesSupported { get; set; }
 
     /// <summary>
@@ -173,6 +182,7 @@ public sealed class ProtectedResourceMetadata
     /// OPTIONAL.
     /// </remarks>
     [JsonPropertyName("dpop_signing_alg_values_supported")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? DpopSigningAlgValuesSupported { get; set; }
 
     /// <summary>
@@ -185,6 +195,7 @@ public sealed class ProtectedResourceMetadata
     /// OPTIONAL.
     /// </remarks>
     [JsonPropertyName("dpop_bound_access_tokens_required")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? DpopBoundAccessTokensRequired { get; set; }
 
     /// <summary>

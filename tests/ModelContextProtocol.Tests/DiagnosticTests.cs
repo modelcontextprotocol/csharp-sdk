@@ -98,7 +98,9 @@ public class DiagnosticTests
         // rather than the entire _meta object.
         using var listToolsJson = JsonDocument.Parse(clientToServerLog.First(s => s.Contains("\"method\":\"tools/list\"")));
         var traceparent = listToolsJson.RootElement.GetProperty("params").GetProperty("_meta").GetProperty("traceparent").GetString();
-        Assert.Equal($"00-{clientListToolsCall.TraceId}-{clientListToolsCall.SpanId}-01", traceparent);
+        // DiagnosticSource 11+ also sets the W3C Trace Context Level 2 random-trace-id flag (0x02), so derive the flags.
+        Assert.Equal($"00-{clientListToolsCall.TraceId}-{clientListToolsCall.SpanId}-{(byte)clientListToolsCall.ActivityTraceFlags:x2}", traceparent);
+        Assert.True(clientListToolsCall.ActivityTraceFlags.HasFlag(ActivityTraceFlags.Recorded));
 
         // Validate that mcp.session.id is set on both client and server activities and that
         // all client activities share one session ID while all server activities share another.

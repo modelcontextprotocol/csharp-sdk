@@ -58,6 +58,7 @@ public sealed class Icon
     /// Common values include "image/png", "image/jpeg", "image/svg+xml", and "image/webp".
     /// </remarks>
     [JsonPropertyName("mimeType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MimeType { get; set; }
 
     /// <summary>
@@ -73,6 +74,7 @@ public sealed class Icon
     /// </para>
     /// </remarks>
     [JsonPropertyName("sizes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? Sizes { get; set; }
 
     /// <summary>
@@ -84,6 +86,7 @@ public sealed class Icon
     /// If not provided, clients should assume the icon can be used with any theme.
     /// </remarks>
     [JsonPropertyName("theme")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Theme { get; set; }
 
     [DebuggerBrowsable(DebuggerBrowsableState.Never)]

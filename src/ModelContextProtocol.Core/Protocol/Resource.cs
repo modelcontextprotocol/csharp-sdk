@@ -20,6 +20,7 @@ public sealed class Resource : IBaseMetadata
 
     /// <inheritdoc />
     [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Title { get; set; }
 
     /// <summary>
@@ -46,6 +47,7 @@ public sealed class Resource : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; set; }
 
     /// <summary>
@@ -62,6 +64,7 @@ public sealed class Resource : IBaseMetadata
     /// </para>
     /// </remarks>
     [JsonPropertyName("mimeType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MimeType { get; set; }
 
     /// <summary>
@@ -72,6 +75,7 @@ public sealed class Resource : IBaseMetadata
     /// and the priority level of the resource. Clients can use this information to filter or prioritize resources for different roles.
     /// </remarks>
     [JsonPropertyName("annotations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Annotations? Annotations { get; set; }
 
     /// <summary>
@@ -81,6 +85,7 @@ public sealed class Resource : IBaseMetadata
     /// This can be used by applications to display file sizes and estimate context window usage.
     /// </remarks>
     [JsonPropertyName("size")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Size { get; set; }
 
     /// <summary>
@@ -90,6 +95,7 @@ public sealed class Resource : IBaseMetadata
     /// This can be used by clients to display the resource's icon in a user interface.
     /// </remarks>
     [JsonPropertyName("icons")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<Icon>? Icons { get; set; }
 
     /// <summary>
@@ -99,5 +105,6 @@ public sealed class Resource : IBaseMetadata
     /// Implementations must not make assumptions about its contents.
     /// </remarks>
     [JsonPropertyName("_meta")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonObject? Meta { get; set; }
 }

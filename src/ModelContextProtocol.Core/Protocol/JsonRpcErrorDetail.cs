@@ -40,5 +40,6 @@ public sealed class JsonRpcErrorDetail
     /// the error condition.
     /// </remarks>
     [JsonPropertyName("data")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public object? Data { get; set; }
 }
