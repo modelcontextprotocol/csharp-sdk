@@ -185,4 +185,35 @@ public sealed class McpClientOptions
         }
     }
 
+    /// <summary>
+    /// Gets or sets the container of filters used by the client for intercepting protocol messages.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
+    public McpClientFilters Filters
+    {
+        get => field ??= new();
+        set
+        {
+            Throw.IfNull(value);
+            field = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets custom request handlers to register with the client.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Each <see cref="McpClientRequestHandler"/> registers a handler for a server-initiated JSON-RPC method
+    /// not built into the core client. Handlers receive the client and request payload through
+    /// <see cref="McpClientRequestContext{TParams}"/> and control their own serialization, or can be created
+    /// with strongly-typed parameters and results via
+    /// <see cref="McpClientRequestHandler.Create{TParams, TResult}(string, Func{McpClientRequestContext{TParams}, CancellationToken, ValueTask{TResult}}, System.Text.Json.JsonSerializerOptions?)"/>.
+    /// </para>
+    /// <para>
+    /// Each method must be unique. Custom handlers cannot replace built-in MCP methods or other custom handlers.
+    /// </para>
+    /// </remarks>
+    [Experimental(Experimentals.Extensibility_DiagnosticId, UrlFormat = Experimentals.Extensibility_Url)]
+    public IList<McpClientRequestHandler>? RequestHandlers { get; set; }
 }

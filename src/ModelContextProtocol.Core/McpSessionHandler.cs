@@ -81,8 +81,10 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
     private readonly ITransport _transport;
     private readonly RequestHandlers _requestHandlers;
     private readonly NotificationHandlers _notificationHandlers;
-    private readonly JsonRpcMessageFilter _incomingMessageFilter;
-    private readonly JsonRpcMessageFilter _outgoingMessageFilter;
+    private readonly Func<JsonRpcMessage, CancellationToken, Task> _incomingMessageHandler;
+    private readonly Func<JsonRpcMessage, CancellationToken, Task> _outgoingMessageHandler;
+    private readonly AsyncLocal<IncomingMessageState?> _currentIncomingState = new();
+    private readonly AsyncLocal<OutgoingRequestState?> _currentOutgoingRequestState = new();
     private readonly long _sessionStartingTimestamp = Stopwatch.GetTimestamp();
 
     private readonly DistributedContextPropagator _propagator = DistributedContextPropagator.Current;
@@ -141,9 +143,9 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         EndpointName = endpointName;
         _requestHandlers = requestHandlers;
         _notificationHandlers = notificationHandlers;
-        _incomingMessageFilter = incomingMessageFilter ?? (next => next);
-        _outgoingMessageFilter = outgoingMessageFilter ?? (next => next);
         _logger = logger;
+        _incomingMessageHandler = (incomingMessageFilter ?? (next => next))(HandleIncomingMessageTerminalAsync);
+        _outgoingMessageHandler = (outgoingMessageFilter ?? (next => next))(SendToTransportCoreAsync);
 
         // ping was removed in the 2026-07-28 protocol revision (SEP-2575). On the 2026-07-28 or later version,
         // return MethodNotFound; on an older version, the per-spec behavior is to always answer
@@ -240,6 +242,9 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                 async Task ProcessMessageAsync()
                 {
                     JsonRpcMessageWithId? messageWithId = message as JsonRpcMessageWithId;
+                    IncomingMessageState? incomingState = message is JsonRpcRequest incomingRequest
+                        ? new IncomingMessageState(incomingRequest.Id)
+                        : null;
                     CancellationTokenSource? combinedCts = null;
                     try
                     {
@@ -271,17 +276,26 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
 #endif
 
                         // Handle the message.
-                        await HandleMessageAsync(message, combinedCts?.Token ?? cancellationToken).ConfigureAwait(false);
+                        await HandleMessageAsync(message, incomingState, combinedCts?.Token ?? cancellationToken).ConfigureAwait(false);
+
+                        if (message is JsonRpcResponse or JsonRpcError &&
+                            messageWithId is not null &&
+                            _pendingRequests.TryRemove(messageWithId.Id, out var suppressedPendingTcs))
+                        {
+                            suppressedPendingTcs.TrySetException(new InvalidOperationException(
+                                $"An incoming message filter suppressed the response for request '{messageWithId.Id}'."));
+                        }
                     }
                     catch (Exception ex)
                     {
-                        // Only send responses for request errors that aren't user-initiated cancellation.
+                        // Only send responses for request errors that aren't user-initiated cancellation
+                        // and haven't already had a response sent for this request.
                         bool isUserCancellation =
                             ex is OperationCanceledException &&
                             !cancellationToken.IsCancellationRequested &&
                             combinedCts?.IsCancellationRequested is true;
 
-                        if (!isUserCancellation && message is JsonRpcRequest request)
+                        if (!isUserCancellation && message is JsonRpcRequest request && incomingState?.ResponseSent != true)
                         {
                             JsonRpcErrorDetail detail = ex switch
                             {
@@ -330,6 +344,12 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                             };
 
                             await SendMessageAsync(errorMessage, cancellationToken).ConfigureAwait(false);
+                        }
+                        else if (message is JsonRpcResponse or JsonRpcError &&
+                                 messageWithId is not null &&
+                                 _pendingRequests.TryRemove(messageWithId.Id, out var pendingTcs))
+                        {
+                            pendingTcs.TrySetException(ex);
                         }
                         else if (ex is not OperationCanceledException)
                         {
@@ -411,7 +431,7 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         }
     }
 
-    private async Task HandleMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken)
+    private async Task HandleMessageAsync(JsonRpcMessage message, IncomingMessageState? incomingState, CancellationToken cancellationToken)
     {
         Histogram<double> durationMetric = _isServer ? s_serverOperationDuration : s_clientOperationDuration;
         string method = GetMethodName(message);
@@ -432,6 +452,13 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
 
         TagList tags = default;
         bool addTags = activity is { IsAllDataRequested: true } || startingTimestamp is not null;
+        if (incomingState is null && addTags)
+        {
+            incomingState = new IncomingMessageState(default);
+        }
+
+        IncomingMessageState? previousIncomingState = _currentIncomingState.Value;
+        _currentIncomingState.Value = incomingState;
         try
         {
             if (addTags)
@@ -439,14 +466,12 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                 AddTags(ref tags, activity, message, method, target);
             }
 
-            await _incomingMessageFilter(async (msg, ct) =>
+            await _incomingMessageHandler(message, cancellationToken).ConfigureAwait(false);
+
+            if (addTags && incomingState?.Result is { } result)
             {
-                var result = await HandleMessageCoreAsync(msg, ct).ConfigureAwait(false);
-                if (addTags && result is not null)
-                {
-                    AddResponseTags(ref tags, activity, result, method);
-                }
-            })(message, cancellationToken).ConfigureAwait(false);
+                AddResponseTags(ref tags, activity, result, method);
+            }
         }
         catch (Exception e) when (addTags)
         {
@@ -455,7 +480,17 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
         }
         finally
         {
+            _currentIncomingState.Value = previousIncomingState;
             FinalizeDiagnostics(activity, startingTimestamp, durationMetric, ref tags);
+        }
+    }
+
+    private async Task HandleIncomingMessageTerminalAsync(JsonRpcMessage message, CancellationToken cancellationToken)
+    {
+        var result = await HandleMessageCoreAsync(message, cancellationToken).ConfigureAwait(false);
+        if (result is not null && _currentIncomingState.Value is { } state)
+        {
+            state.Result = result;
         }
     }
 
@@ -695,7 +730,23 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                 AddTags(ref tags, activity, request, method, target);
             }
 
-            await SendToRelatedTransportAsync(request, cancellationToken).ConfigureAwait(false);
+            var outgoingState = new OutgoingRequestState(request.Id);
+            OutgoingRequestState? previousOutgoingState = _currentOutgoingRequestState.Value;
+            _currentOutgoingRequestState.Value = outgoingState;
+            try
+            {
+                await SendToRelatedTransportAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _currentOutgoingRequestState.Value = previousOutgoingState;
+            }
+
+            if (!outgoingState.Sent)
+            {
+                throw new InvalidOperationException(
+                    $"An outgoing message filter suppressed the '{request.Method}' request without sending it.");
+            }
 
             // Now that the request has been sent, register for cancellation. If we registered before,
             // a cancellation request could arrive before the server knew about that request ID, in which
@@ -819,33 +870,61 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
     // Streamable HTTP transport where the specification states that the server SHOULD include JSON-RPC responses in
     // the HTTP response body for the POST request containing the corresponding JSON-RPC request.
     private Task SendToRelatedTransportAsync(JsonRpcMessage message, CancellationToken cancellationToken)
-        => _outgoingMessageFilter((msg, ct) =>
+        => _outgoingMessageHandler(message, cancellationToken);
+
+    private async Task SendToTransportCoreAsync(JsonRpcMessage msg, CancellationToken ct)
+    {
+        if (msg is JsonRpcRequest request)
         {
-            if (msg is JsonRpcRequest request)
+            if (_currentOutgoingRequestState.Value is { } outgoingState && outgoingState.RequestId == request.Id)
             {
-                if (_logger.IsEnabled(LogLevel.Trace))
-                {
-                    LogSendingRequestSensitive(EndpointName, request.Method, JsonSerializer.Serialize(msg, McpJsonUtilities.JsonContext.Default.JsonRpcMessage));
-                }
-                else
-                {
-                    LogSendingRequest(EndpointName, request.Method);
-                }
+                outgoingState.Sent = true;
+            }
+
+            if (_logger.IsEnabled(LogLevel.Trace))
+            {
+                LogSendingRequestSensitive(EndpointName, request.Method, JsonSerializer.Serialize(msg, McpJsonUtilities.JsonContext.Default.JsonRpcMessage));
             }
             else
             {
-                if (_logger.IsEnabled(LogLevel.Trace))
-                {
-                    LogSendingMessageSensitive(EndpointName, JsonSerializer.Serialize(msg, McpJsonUtilities.JsonContext.Default.JsonRpcMessage));
-                }
-                else
-                {
-                    LogSendingMessage(EndpointName);
-                }
+                LogSendingRequest(EndpointName, request.Method);
             }
+        }
+        else
+        {
+            if (_logger.IsEnabled(LogLevel.Trace))
+            {
+                LogSendingMessageSensitive(EndpointName, JsonSerializer.Serialize(msg, McpJsonUtilities.JsonContext.Default.JsonRpcMessage));
+            }
+            else
+            {
+                LogSendingMessage(EndpointName);
+            }
+        }
 
-            return (msg.Context?.RelatedTransport ?? _transport).SendMessageAsync(msg, ct);
-        })(message, cancellationToken);
+        await (msg.Context?.RelatedTransport ?? _transport).SendMessageAsync(msg, ct).ConfigureAwait(false);
+
+        if (msg is JsonRpcResponse or JsonRpcError &&
+            msg is JsonRpcMessageWithId replyWithId &&
+            _currentIncomingState.Value is { } incomingState &&
+            incomingState.RequestId == replyWithId.Id)
+        {
+            incomingState.ResponseSent = true;
+        }
+    }
+
+    private sealed class IncomingMessageState(RequestId requestId)
+    {
+        public RequestId RequestId { get; } = requestId;
+        public JsonNode? Result { get; set; }
+        public bool ResponseSent { get; set; }
+    }
+
+    private sealed class OutgoingRequestState(RequestId requestId)
+    {
+        public RequestId RequestId { get; } = requestId;
+        public bool Sent { get; set; }
+    }
 
     private static CancelledNotificationParams? GetCancelledNotificationParams(JsonNode? notificationParams)
     {
