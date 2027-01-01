@@ -948,6 +948,9 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
             case RequestMethods.ResourcesSubscribe:
             case RequestMethods.ResourcesUnsubscribe:
             case NotificationMethods.ResourceUpdatedNotification:
+                // Per semantic conventions, mcp.resource.uri is opt-in on the operation duration metrics,
+                // so it's only added to the activity.
+                if (activity is { IsAllDataRequested: true })
                 {
                     JsonObject? paramsObj = message switch
                     {
@@ -958,7 +961,7 @@ internal sealed partial class McpSessionHandler : IAsyncDisposable
                     string? uri = paramsObj is not null ? GetStringProperty(paramsObj, "uri") : null;
                     if (uri is not null)
                     {
-                        tags.Add("mcp.resource.uri", uri);
+                        activity.AddTag("mcp.resource.uri", uri);
                     }
                 }
                 break;
