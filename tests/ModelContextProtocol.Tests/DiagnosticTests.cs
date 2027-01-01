@@ -3,7 +3,9 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using ModelContextProtocol.Tests.Utils;
 using OpenTelemetry.Trace;
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json;
@@ -229,6 +231,68 @@ public class DiagnosticTests
         Assert.Empty(mcpClientActivities);
     }
 
+    [Fact]
+    public async Task Session_ResourceUri_RecordedOnActivitiesButNotOnMetrics()
+    {
+        const string ResourceUri = "test://items/42";
+
+        var activities = new List<Activity>();
+        var measurements = new ConcurrentQueue<(string Instrument, KeyValuePair<string, object?>[] Tags)>();
+
+        using var meterListener = new MeterListener
+        {
+            InstrumentPublished = (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == "Experimental.ModelContextProtocol")
+                {
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+        meterListener.SetMeasurementEventCallback<double>((instrument, _, tags, _) => measurements.Enqueue((instrument.Name, tags.ToArray())));
+        meterListener.Start();
+
+        (string Method, ActivityKind Kind, string Instrument)[] expectedOperations =
+        [
+            (RequestMethods.ResourcesRead, ActivityKind.Client, "mcp.client.operation.duration"),
+            (RequestMethods.ResourcesRead, ActivityKind.Server, "mcp.server.operation.duration"),
+            (NotificationMethods.ResourceUpdatedNotification, ActivityKind.Client, "mcp.server.operation.duration"),
+            (NotificationMethods.ResourceUpdatedNotification, ActivityKind.Server, "mcp.client.operation.duration"),
+        ];
+
+        Func<Activity, string, ActivityKind, bool> isOperation = (a, method, kind) =>
+            a.Kind == kind && a.Tags.Any(t => t.Key == "mcp.method.name" && t.Value == method);
+
+        using (var tracerProvider = OpenTelemetry.Sdk.CreateTracerProviderBuilder()
+            .AddSource("Experimental.ModelContextProtocol")
+            .AddInMemoryExporter(activities)
+            .Build())
+        {
+            await RunConnected(async (client, server) =>
+            {
+                await client.ReadResourceAsync(ResourceUri, cancellationToken: TestContext.Current.CancellationToken);
+                await server.SendNotificationAsync(
+                    NotificationMethods.ResourceUpdatedNotification,
+                    new ResourceUpdatedNotificationParams { Uri = ResourceUri },
+                    cancellationToken: TestContext.Current.CancellationToken);
+
+                // The receiving side handles messages asynchronously. An operation's measurement is recorded
+                // before its activity is exported, so waiting for the activities is enough for both.
+                await WaitForAsync(() => expectedOperations.All(o => activities.Any(a => isOperation(a, o.Method, o.Kind))));
+            }, []);
+        }
+
+        foreach (var (method, kind, instrument) in expectedOperations)
+        {
+            var activity = Assert.Single(activities, a => isOperation(a, method, kind));
+            Assert.Equal(ResourceUri, Assert.Single(activity.Tags, t => t.Key == "mcp.resource.uri").Value);
+
+            var measurement = Assert.Single(measurements, m =>
+                m.Instrument == instrument && m.Tags.Any(t => t.Key == "mcp.method.name" && (string?)t.Value == method));
+            Assert.DoesNotContain(measurement.Tags, t => t.Key == "mcp.resource.uri");
+        }
+    }
+
     private static async Task RunConnected(Func<McpClient, McpServer, Task> action, List<string> clientToServerLog)
     {
         Pipe clientToServerPipe = new(), serverToClientPipe = new();
@@ -243,7 +307,10 @@ public class DiagnosticTests
                 ToolCollection = [
                     McpServerTool.Create((int amount) => amount * 2, new() { Name = "DoubleValue", Description = "Doubles the value." }),
                     McpServerTool.Create(() => { throw new Exception("boom"); }, new() { Name = "Throw", Description = "Throws error." }),
-                ]
+                ],
+                ResourceCollection = [
+                    McpServerResource.Create((string id) => $"Item {id}", new() { Name = "Item", UriTemplate = "test://items/{id}" }),
+                ],
             }))
         {
             serverTask = server.RunAsync(TestContext.Current.CancellationToken);
