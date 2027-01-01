@@ -904,7 +904,7 @@ public class McpClientMessageFilterTests(ITestOutputHelper outputHelper) : Clien
             ProtocolVersion = "2026-07-28",
             Handlers = new McpClientHandlers
             {
-                ElicitationHandler = (_, _) => ValueTask.FromResult(new ElicitResult { Action = "accept" }),
+                ElicitationHandler = (_, _) => new ValueTask<ElicitResult>(new ElicitResult { Action = "accept" }),
             },
         };
         options.Filters.Message.OutgoingFilters.Add(next => (context, cancellationToken) =>
