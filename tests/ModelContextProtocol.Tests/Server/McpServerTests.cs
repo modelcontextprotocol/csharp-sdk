@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 
 namespace ModelContextProtocol.Tests.Server;
 
@@ -121,6 +122,25 @@ public class McpServerTests : LoggedTest
 
         await transport.DisposeAsync();
         await runTask;
+    }
+
+    [Fact]
+    public async Task RunAsync_TransportFault_PropagatesException()
+    {
+        // Arrange
+        await using var transport = new FaultingServerTransport();
+        await using var server = McpServer.Create(transport, _options, LoggerFactory);
+        var expectedException = new IOException("Simulated server transport failure");
+
+        var runTask = server.RunAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        transport.Fault(expectedException);
+
+        // Assert
+        var actualException = await Assert.ThrowsAsync<IOException>(
+            () => runTask.WaitAsync(TestConstants.DefaultTimeout, TestContext.Current.CancellationToken));
+        Assert.Same(expectedException, actualException);
     }
 
     [Fact]
@@ -1862,5 +1882,25 @@ public class McpServerTests : LoggedTest
 
         await Assert.ThrowsAsync<ArgumentNullException>("requestParams",
             () => server.NotifyProgressAsync((ProgressNotificationParams)null!, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class FaultingServerTransport : ITransport
+    {
+        private readonly Channel<JsonRpcMessage> _channel = Channel.CreateUnbounded<JsonRpcMessage>();
+
+        public string? SessionId => null;
+
+        public ChannelReader<JsonRpcMessage> MessageReader => _channel.Reader;
+
+        public Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public void Fault(Exception exception) => _channel.Writer.TryComplete(exception);
+
+        public ValueTask DisposeAsync()
+        {
+            _channel.Writer.TryComplete();
+            return default;
+        }
     }
 }
