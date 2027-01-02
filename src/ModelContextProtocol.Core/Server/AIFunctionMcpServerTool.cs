@@ -211,7 +211,8 @@ internal sealed partial class AIFunctionMcpServerTool : McpServerTool
                 newOptions.Icons = [new() { Source = iconSource }];
             }
 
-            newOptions.UseStructuredContent = toolAttr.UseStructuredContent;
+            // The attribute can only opt in; it must not turn off structured content requested via options.
+            newOptions.UseStructuredContent |= toolAttr.UseStructuredContent;
 
             if (toolAttr.OutputSchemaType is Type outputSchemaType)
             {

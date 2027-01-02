@@ -1242,6 +1242,22 @@ public partial class McpServerToolTests
     }
 
     [Fact]
+    public async Task CreateOptionsUseStructuredContent_IsHonoredWhenAttributeDoesNotSetIt()
+    {
+        McpServerTool tool = McpServerTool.Create([McpServerTool(Name = "tool")] () => new OptionalNoteShipment("S-3"), new McpServerToolCreateOptions
+        {
+            UseStructuredContent = true,
+        });
+
+        Assert.NotNull(tool.ProtocolTool.OutputSchema);
+
+        var result = await tool.InvokeAsync(CreateRequestContextWithProtocolVersion(Sep2106ProtocolVersion), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.StructuredContent);
+        Assert.Equal("S-3", result.StructuredContent.Value.GetProperty("id").GetString());
+    }
+
+    [Fact]
     public void SupportsToolWithoutIcons()
     {
         McpServerTool tool = McpServerTool.Create([McpServerTool] () => "result");
