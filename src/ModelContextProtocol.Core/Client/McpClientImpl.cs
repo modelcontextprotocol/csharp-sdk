@@ -282,9 +282,7 @@ internal sealed partial class McpClientImpl : McpClient
     {
         try
         {
-            // We don't want the ConnectAsync token to cancel the message processing loop after we've successfully connected.
-            // The session handler handles cancelling the loop upon its disposal.
-            _ = _sessionHandler.ProcessMessagesAsync(CancellationToken.None);
+            StartMessageProcessing();
 
             // Perform initialization sequence
             var timeProvider = _options.TimeProvider;
@@ -601,7 +599,7 @@ internal sealed partial class McpClientImpl : McpClient
         Throw.IfNull(resumeOptions.ServerCapabilities);
         Throw.IfNull(resumeOptions.ServerInfo);
 
-        _ = _sessionHandler.ProcessMessagesAsync(CancellationToken.None);
+        StartMessageProcessing();
 
         _serverCapabilities = resumeOptions.ServerCapabilities;
         _serverInfo = resumeOptions.ServerInfo;
@@ -614,6 +612,20 @@ internal sealed partial class McpClientImpl : McpClient
         _sessionHandler.NegotiatedProtocolVersion = _negotiatedProtocolVersion;
 
         LogClientSessionResumed(_endpointName);
+    }
+
+    private void StartMessageProcessing()
+    {
+        // We don't want a caller's cancellation token (e.g. ConnectAsync) to cancel the message processing loop
+        // after we've successfully connected. The session handler handles cancelling the loop upon its disposal.
+        // Observe exceptions on the discarded task so that transport closures (already surfaced via Completion
+        // and to pending requests) do not also trigger TaskScheduler.UnobservedTaskException if the client is
+        // garbage-collected without DisposeAsync being called.
+        _ = _sessionHandler.ProcessMessagesAsync(CancellationToken.None).ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     /// <inheritdoc/>
