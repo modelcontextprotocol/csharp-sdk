@@ -40,7 +40,7 @@ internal sealed class RequestHandlers : Dictionary<string, Func<JsonRpcRequest, 
 
         this[method] = async (request, cancellationToken) =>
         {
-            TParams typedRequest = JsonSerializer.Deserialize(request.Params, requestTypeInfo)!;
+            TParams typedRequest = DeserializeParams(request, requestTypeInfo);
             object? result = await handler(typedRequest, request, cancellationToken).ConfigureAwait(false);
             return JsonSerializer.SerializeToNode(result, responseTypeInfo);
         };
@@ -65,7 +65,7 @@ internal sealed class RequestHandlers : Dictionary<string, Func<JsonRpcRequest, 
 
         this[method] = async (request, cancellationToken) =>
         {
-            TParams typedRequest = JsonSerializer.Deserialize(request.Params, requestTypeInfo)!;
+            TParams typedRequest = DeserializeParams(request, requestTypeInfo);
             var augmented = await handler(typedRequest, request, cancellationToken).ConfigureAwait(false);
 
             if (augmented.IsAlternate)
@@ -77,4 +77,20 @@ internal sealed class RequestHandlers : Dictionary<string, Func<JsonRpcRequest, 
         };
     }
 #pragma warning restore MCPEXP002
+
+    /// <summary>
+    /// Deserializes the request's params, reporting params that don't match <paramref name="requestTypeInfo"/>
+    /// (a missing required property or a value of the wrong type) as a JSON-RPC Invalid params error.
+    /// </summary>
+    private static TParams DeserializeParams<TParams>(JsonRpcRequest request, JsonTypeInfo<TParams> requestTypeInfo)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(request.Params, requestTypeInfo)!;
+        }
+        catch (JsonException ex)
+        {
+            throw new McpProtocolException($"Invalid request parameters: {ex.Message}", ex, McpErrorCode.InvalidParams);
+        }
+    }
 }
