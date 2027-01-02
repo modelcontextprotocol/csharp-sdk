@@ -62,6 +62,7 @@
     <Project Path="samples/QuickstartWeatherServer/QuickstartWeatherServer.csproj" />
     <Project Path="samples/SkillsClient/SkillsClient.csproj" />
     <Project Path="samples/SkillsServer/SkillsServer.csproj" />
+    <Project Path="samples/StdioToHttpBridge/StdioToHttpBridge.csproj" />
     <Project Path="samples/TasksExtension/TasksExtension.csproj" />
     <Project Path="samples/TestServerWithHosting/TestServerWithHosting.csproj" />
     <Project Path="samples/WeatherAppServer/WeatherAppServer.csproj" />
